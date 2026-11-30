@@ -145,6 +145,20 @@ function LinkTreeForm({
   const [draft, setDraft] = useState<Draft>(initial)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [lastAdded, setLastAdded] = useState<string | null>(null)
+  const [brokenImage, setBrokenImage] = useState<string | null>(null)
+  const imageSrc = draft.image_url.trim() ? withScheme(draft.image_url.trim()) : ""
+
+  // Let the browser say whether the URL is really an image, e.g. not a Google Images results page.
+  useEffect(() => {
+    if (!imageSrc) return
+    const probe = new Image()
+    probe.onload = () => setBrokenImage(null)
+    probe.onerror = () => setBrokenImage(imageSrc)
+    probe.src = imageSrc
+    return () => {
+      probe.onload = probe.onerror = null
+    }
+  }, [imageSrc])
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }))
 
@@ -273,6 +287,12 @@ function LinkTreeForm({
                       placeholder="example.com/avatar.png"
                     />
                   </Field>
+                  {imageSrc && brokenImage === imageSrc ? (
+                    <p aria-live="polite" className="-mt-4 text-xs text-destructive">
+                      This doesn't look like an image. Use a direct image link (right-click the
+                      image → Copy image address), not a page that shows it.
+                    </p>
+                  ) : null}
                   <Field label="Tags">
                     <TagPicker
                       value={draft.tags}
