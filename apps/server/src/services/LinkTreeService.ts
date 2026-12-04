@@ -7,6 +7,7 @@ import type {
   LinkTreeItemJoinedRow,
   LinkTreePatch,
   LinkTreeRow,
+  LinkTreeSectionLayout,
 } from "@linq/shared"
 import {
   LinkTreeCreateInputToLinkInsertConverter,
@@ -21,7 +22,7 @@ import { LinkService, type PreparedLink } from "./LinkService.ts"
 type PreparedItem =
   | { label: string; link_id: string }
   | { label: string | undefined; prepared: PreparedLink }
-  | { heading: string; collapsible: boolean }
+  | { heading: string; collapsible: boolean; layout: LinkTreeSectionLayout }
 
 /**
  * Link Trees: a Link of type `tree`, its page settings and its ordered Items.
@@ -210,6 +211,7 @@ export class LinkTreeService {
         "link_tree_items.id",
         "link_tree_items.label",
         "link_tree_items.collapsible",
+        "link_tree_items.layout",
         "link_tree_items.link_id",
         "links.slug",
         "links.name",
@@ -266,7 +268,9 @@ export class LinkTreeService {
 
     return Promise.all(
       inputs.map(async (item): Promise<PreparedItem> => {
-        if ("heading" in item) return { heading: item.heading, collapsible: item.collapsible }
+        if ("heading" in item) {
+          return { heading: item.heading, collapsible: item.collapsible, layout: item.layout }
+        }
         if ("link_id" in item) {
           const link = byId.get(item.link_id)!
           return { label: item.label ?? link.name ?? link.slug, link_id: item.link_id }
@@ -308,6 +312,7 @@ export class LinkTreeService {
           label: item.heading,
           link_id: null,
           collapsible: item.collapsible,
+          layout: item.layout,
         })
         continue
       }
@@ -329,6 +334,7 @@ export class LinkTreeService {
         label,
         link_id: linkId,
         collapsible: false,
+        layout: "list" as const,
       })
     }
     if (rows.length) await tx.insertInto("link_tree_items").values(rows).execute()

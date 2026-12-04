@@ -2,6 +2,7 @@ import type { z } from "zod"
 import type {
   LINK_TREE_APPEARANCES,
   LINK_TREE_BUTTON_STYLES,
+  LINK_TREE_SECTION_LAYOUTS,
   LINK_TYPES,
 } from "../constants/index.ts"
 import type {
@@ -14,6 +15,7 @@ import type { Link } from "./LinkType.ts"
 export type LinkType = (typeof LINK_TYPES)[number]
 export type LinkTreeAppearance = (typeof LINK_TREE_APPEARANCES)[number]
 export type LinkTreeButtonStyle = (typeof LINK_TREE_BUTTON_STYLES)[number]
+export type LinkTreeSectionLayout = (typeof LINK_TREE_SECTION_LAYOUTS)[number]
 
 /** How a Link Tree page looks, apart from its title and description. */
 export type LinkTreeStyle = {
@@ -35,6 +37,7 @@ export type LinkTreeHeading = {
   type: "heading"
   label: string
   collapsible: boolean
+  layout: LinkTreeSectionLayout
 }
 
 /** An Item, with the Link it targets. */
@@ -82,7 +85,7 @@ export type LinkTreePage = LinkTreeStyle & {
 /** One entry of a page: an Item's button, or a Heading that starts a Section. */
 export type LinkTreePageEntry =
   | { label: string; url: string }
-  | { heading: string; collapsible: boolean }
+  | { heading: string; collapsible: boolean; layout: LinkTreeSectionLayout }
 
 /** A `link_trees` row. */
 export type LinkTreeRow = LinkTreeStyle & { link_id: string }
@@ -96,6 +99,7 @@ export type LinkTreeItemRow = {
   /** Null for a Heading. */
   link_id: string | null
   collapsible: boolean
+  layout: LinkTreeSectionLayout
 }
 
 /** A `link_tree_items` row joined to the Link it targets (none for a Heading), in `position` order. */
@@ -103,6 +107,7 @@ export type LinkTreeItemJoinedRow = {
   id: string
   label: string
   collapsible: boolean
+  layout: LinkTreeSectionLayout
 } & (
   | {
       link_id: string

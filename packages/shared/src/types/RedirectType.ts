@@ -1,4 +1,4 @@
-import type { LinkTreePage, LinkType } from "./LinkTreeType.ts"
+import type { LinkTreePage, LinkTreeSectionLayout, LinkType } from "./LinkTreeType.ts"
 import type { Condition } from "./RuleType.ts"
 
 /** The part of a domain row the redirect needs. Null means no active domain. */
@@ -44,6 +44,7 @@ export type ResolvedTarget = {
 export type ResolvedLinkTree = Omit<LinkTreePage, "items"> & {
   items: (
     | { label: string; url: string; expires_at: number | null }
-    | { heading: string; collapsible: boolean }
+    // `layout` is absent from pages cached before Section layouts existed: read as "list".
+    | { heading: string; collapsible: boolean; layout?: LinkTreeSectionLayout }
   )[]
 }

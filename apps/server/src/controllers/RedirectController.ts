@@ -194,7 +194,7 @@ export class RedirectController {
     const now = Date.now()
     const items = tree.items.flatMap((item): LinkTreePageEntry[] =>
       "heading" in item
-        ? [item]
+        ? [{ ...item, layout: item.layout ?? "list" }]
         : item.expires_at === null || item.expires_at > now
           ? [{ label: item.label, url: item.url }]
           : [],

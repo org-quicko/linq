@@ -7,6 +7,9 @@ export const LINK_TREE_APPEARANCES = ["auto", "light", "dark"] as const
 /** How a Link Tree page draws its Items: solid accent, accent outline, or a tint of it. */
 export const LINK_TREE_BUTTON_STYLES = ["filled", "outline", "soft"] as const
 
+/** How a Section lays out its Items: a column, a two-column grid, or a row that swipes sideways. */
+export const LINK_TREE_SECTION_LAYOUTS = ["list", "grid", "carousel"] as const
+
 /** The accent a new Link Tree starts with: near-black, matching the Client UI. */
 export const LINK_TREE_DEFAULT_ACCENT = "#171717"
 

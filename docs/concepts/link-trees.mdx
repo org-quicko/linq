@@ -48,6 +48,14 @@ Mark a heading **collapsible** to fold its section away until a visitor taps the
 ]
 ```
 
+Give a heading a **layout** to change how its section draws its items: `list` (the default, one column), `grid` (two columns) or `carousel` (a row visitors swipe sideways).
+
+```json
+{ "heading": "Shop", "layout": "carousel" }
+```
+
+Every section also has an anchor made from its heading, such as `#shop` for "Shop", so you can link straight to it: `https://go.example.com/me#shop`. The editor's **Copy link** button on a heading copies that URL. Renaming a heading changes its anchor.
+
 In responses, each entry carries a `type` of `link` or `heading`. Headings count toward the 50-entry limit but not toward a tree's `item_count`. A section with no items to show (for example, because its links have expired) is left off the page.
 
 ## QR Codes

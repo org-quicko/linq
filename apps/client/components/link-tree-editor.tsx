@@ -9,6 +9,7 @@ import {
   type LinkTreeButtonStyle,
   type LinkTreeItemInput,
   type LinkTreePage,
+  type LinkTreeSectionLayout,
   LinkTreeUtil,
 } from "@linq/shared"
 import { skipToken } from "@reduxjs/toolkit/query/react"
@@ -16,7 +17,7 @@ import { cn } from "cn"
 import { ArrowLeft, GripVertical, Link2, Pencil, Plus, X } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react"
-import { Field } from "@/components/common"
+import { CopyButton, Field } from "@/components/common"
 import { ShortLinkField } from "@/components/link-form-dialog"
 import { IconButton, LinkFilter } from "@/components/patterns"
 import { TagPicker } from "@/components/tag-picker"
@@ -53,7 +54,7 @@ type ItemDraft = {
   target:
     | { kind: "link"; id: string; name: string; short_url: string; domain_id: string }
     | { kind: "url"; url: string }
-    | { kind: "heading"; collapsible: boolean }
+    | { kind: "heading"; collapsible: boolean; layout: LinkTreeSectionLayout }
 }
 
 type Draft = {
@@ -73,6 +74,12 @@ const APPEARANCES: { value: LinkTreeAppearance; label: string }[] = [
   { value: "auto", label: "System" },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
+]
+
+const SECTION_LAYOUTS: { value: LinkTreeSectionLayout; label: string }[] = [
+  { value: "list", label: "List" },
+  { value: "grid", label: "Grid" },
+  { value: "carousel", label: "Carousel" },
 ]
 
 const BUTTON_STYLES: { value: LinkTreeButtonStyle; label: string }[] = [
@@ -365,6 +372,7 @@ function LinkTreeForm({
               }
             >
               <ItemsEditor
+                pageUrl={mode === "edit" && !dirty ? tree?.short_url : undefined}
                 items={draft.items}
                 onChange={(items) => set("items", items)}
                 focusKey={lastAdded}
@@ -586,9 +594,12 @@ function ItemsEditor({
   items,
   onChange,
   focusKey,
+  pageUrl,
 }: {
   items: ItemDraft[]
   onChange: (items: ItemDraft[]) => void
+  /** The live page's URL, once the tree is saved with no edits pending. */
+  pageUrl?: string
   /** The Item just added: its title field takes focus, so naming it is the next keystroke. */
   focusKey: string | null
 }) {
@@ -604,6 +615,11 @@ function ItemsEditor({
   if (items.length === 0) {
     return <p className="text-sm text-muted-foreground">No items yet. Add one below.</p>
   }
+
+  // Computed as the page computes them, so a copied link lands on its Section.
+  const headings = items.filter((item) => item.target.kind === "heading")
+  const ids = LinkTreeUtil.sectionAnchors(headings.map((item) => item.label.trim()))
+  const anchors = new Map(headings.map((item, i) => [item.key, ids[i]]))
 
   const move = (from: number, to: number) => {
     if (to < 0 || to >= items.length || from === to) return
@@ -665,7 +681,8 @@ function ItemsEditor({
           {item.target.kind === "heading" ? (
             <HeadingFields
               item={item}
-              collapsible={item.target.collapsible}
+              target={item.target}
+              sectionUrl={pageUrl ? `${pageUrl}#${anchors.get(item.key)}` : undefined}
               inputRef={(el) => {
                 if (el) titles.current.set(item.key, el)
                 else titles.current.delete(item.key)
@@ -731,23 +748,30 @@ function ItemsEditor({
 }
 
 /**
- * A Heading's row: its text, and whether its Section folds away on the page.
- * The text is required; Save stays disabled while it is blank.
+ * A Heading's row: its text, how its Section lays out, whether it folds away,
+ * and a link straight to it. The text is required; Save stays disabled while
+ * it is blank. The link is offered only once the tree is saved as shown, since
+ * before that the anchor may not exist on the live page.
  */
 function HeadingFields({
   item,
-  collapsible,
+  target,
+  sectionUrl,
   inputRef,
   onChange,
 }: {
   item: ItemDraft
-  collapsible: boolean
+  target: Extract<ItemDraft["target"], { kind: "heading" }>
+  /** The live page's URL with this Section's anchor; absent until saved. */
+  sectionUrl?: string
   inputRef: (el: HTMLInputElement | null) => void
   onChange: (item: ItemDraft) => void
 }) {
   const switchId = useId()
+  const setTarget = (patch: Partial<typeof target>) =>
+    onChange({ ...item, target: { ...target, ...patch } })
   return (
-    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+    <div className="flex min-w-0 flex-1 flex-col gap-1.5 py-0.5">
       <input
         ref={inputRef}
         aria-label="Section title"
@@ -756,23 +780,36 @@ function HeadingFields({
         placeholder="Section title"
         maxLength={100}
         onChange={(event) => onChange({ ...item, label: event.target.value })}
-        className="-ml-1.5 h-7 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 text-xs font-semibold tracking-wide uppercase outline-none transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-muted-foreground hover:border-input focus:border-ring focus:ring-3 focus:ring-ring/50"
+        className="-ml-1.5 h-7 min-w-0 rounded-md border border-transparent bg-transparent px-1.5 text-xs font-semibold tracking-wide uppercase outline-none transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-muted-foreground hover:border-input focus:border-ring focus:ring-3 focus:ring-ring/50"
       />
-      <label
-        htmlFor={switchId}
-        className="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-muted-foreground"
-      >
-        <Switch
-          id={switchId}
-          size="sm"
-          checked={collapsible}
-          onCheckedChange={(on) =>
-            onChange({ ...item, target: { kind: "heading", collapsible: on } })
-          }
-          className="cursor-pointer"
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        <Segmented
+          label="Section layout"
+          value={target.layout}
+          options={SECTION_LAYOUTS}
+          onChange={(layout) => setTarget({ layout })}
         />
-        Collapsible
-      </label>
+        <label
+          htmlFor={switchId}
+          className="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-muted-foreground"
+        >
+          <Switch
+            id={switchId}
+            size="sm"
+            checked={target.collapsible}
+            onCheckedChange={(on) => setTarget({ collapsible: on })}
+            className="cursor-pointer"
+          />
+          Collapsible
+        </label>
+        <span className="ml-auto">
+          {sectionUrl ? (
+            <CopyButton value={sectionUrl} label="Copy link" />
+          ) : (
+            <span className="text-xs text-muted-foreground">Save to copy its link</span>
+          )}
+        </span>
+      </div>
     </div>
   )
 }
@@ -819,7 +856,7 @@ function AddItem({
             onAdd({
               key: crypto.randomUUID(),
               label: "",
-              target: { kind: "heading", collapsible: false },
+              target: { kind: "heading", collapsible: false, layout: "list" },
             })
           }
         >
@@ -917,7 +954,7 @@ function draftFrom(tree: LinkTree | undefined, mode: "create" | "edit"): Draft {
           {
             key: item.id,
             label: item.label,
-            target: { kind: "heading", collapsible: item.collapsible },
+            target: { kind: "heading", collapsible: item.collapsible, layout: item.layout },
           },
         ]
       }
@@ -953,7 +990,11 @@ function targetName(item: ItemDraft): string {
 
 function itemInput(item: ItemDraft): LinkTreeItemInput {
   if (item.target.kind === "heading") {
-    return { heading: item.label.trim(), collapsible: item.target.collapsible }
+    return {
+      heading: item.label.trim(),
+      collapsible: item.target.collapsible,
+      layout: item.target.layout,
+    }
   }
   const label = item.label.trim() || undefined
   return item.target.kind === "link"
@@ -971,7 +1012,11 @@ function previewPage(draft: Draft): LinkTreePage {
     button_style: draft.button_style,
     items: draft.items.map((item) =>
       item.target.kind === "heading"
-        ? { heading: item.label.trim() || "Section", collapsible: item.target.collapsible }
+        ? {
+            heading: item.label.trim() || "Section",
+            collapsible: item.target.collapsible,
+            layout: item.target.layout,
+          }
         : {
             label: item.label.trim() || targetName(item),
             url: item.target.kind === "link" ? item.target.short_url : item.target.url,

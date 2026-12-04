@@ -21,7 +21,13 @@ export class LinkTreeRowsToLinkTreeConverter {
         button_style: tree.button_style,
         items: items.map((item) =>
           item.link_id === null
-            ? { id: item.id, type: "heading", label: item.label, collapsible: item.collapsible }
+            ? {
+                id: item.id,
+                type: "heading",
+                label: item.label,
+                collapsible: item.collapsible,
+                layout: item.layout,
+              }
             : {
                 id: item.id,
                 type: "link",

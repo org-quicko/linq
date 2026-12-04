@@ -69,3 +69,56 @@ describe("LinkTreeUtil contrast", () => {
     }
   })
 })
+
+describe("Section layouts and anchors", () => {
+  const blog = { label: "Blog", url: "/blog" }
+
+  test("a Section draws its Items as a grid or carousel when asked, and a plain list otherwise", () => {
+    const html = LinkTreeUtil.renderPage({
+      ...PAGE,
+      items: [
+        { heading: "Plain", collapsible: false, layout: "list" },
+        blog,
+        { heading: "Tiles", collapsible: false, layout: "grid" },
+        blog,
+        { heading: "Swipe", collapsible: true, layout: "carousel" },
+        blog,
+      ],
+    })
+    expect(html).toMatch(/>Plain<\/h2><ul><li/)
+    expect(html).toMatch(/>Tiles<\/h2><ul class="grid">/)
+    expect(html).toMatch(/>Swipe<\/summary><ul class="carousel">/)
+  })
+
+  test("a Heading cached before layouts existed renders as a list", () => {
+    const html = LinkTreeUtil.renderPage({
+      ...PAGE,
+      // The shape a page cached before Section layouts carries.
+      items: [{ heading: "Old", collapsible: false } as never, blog],
+    })
+    expect(html).toMatch(/>Old<\/h2><ul><li/)
+  })
+
+  test("each Section's anchor is its Heading as a slug, numbered on repeats", () => {
+    expect(
+      LinkTreeUtil.sectionAnchors(["Socials", "Café & Bar", "Socials", "!!!", "  Shop  Now "]),
+    ).toEqual(["socials", "cafe-bar", "socials-2", "section", "shop-now"])
+  })
+
+  test("the anchor sits on the heading, inside <details> for a collapsible Section", () => {
+    const html = LinkTreeUtil.renderPage({
+      ...PAGE,
+      items: [
+        { heading: "Writing", collapsible: true, layout: "list" },
+        blog,
+        { heading: "Empty", collapsible: false, layout: "list" },
+        { heading: "Shop", collapsible: false, layout: "list" },
+        blog,
+      ],
+    })
+    expect(html).toContain('<details class="section"><summary id="writing"')
+    // An empty Section is dropped but keeps its place, so later anchors never shift.
+    expect(html).not.toContain('id="empty"')
+    expect(html).toContain('<h2 id="shop"')
+  })
+})

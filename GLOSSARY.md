@@ -60,7 +60,8 @@ _Avoid_: Category, group title, divider
 **Section**:
 The **Items** that follow a **Heading**, up to the next one. **Items** before
 the first Heading belong to no Section. A Section with no **Items** to show is
-left off the page.
+left off the page. Each Section has a layout (list, grid or carousel) and an
+anchor, so a link can point straight to it.
 _Avoid_: Category, group, catalogue
 
 **OG Preview**:

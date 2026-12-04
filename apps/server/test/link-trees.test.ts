@@ -363,6 +363,30 @@ describe("the public page", () => {
     expect(html).not.toContain("Nothing yet")
   })
 
+  test("a Heading's layout round-trips through the API and reaches the page", async () => {
+    const x = await h.createLink(editor.key, domain, { name: "Tile" })
+    const tree = await createTree({
+      slug: "laid-out",
+      items: [{ heading: "Grid", layout: "grid" }, { link_id: x.id }],
+    })
+    expect(tree.tree.items[0]).toMatchObject({
+      type: "heading",
+      layout: "grid",
+      collapsible: false,
+    })
+
+    const html = await (await page("laid-out")).text()
+    expect(html).toContain('<h2 id="grid"')
+    expect(html).toMatch(/>Grid<\/h2><ul class="grid">/)
+
+    const bad = await h.post("/api/v1/link-trees", editor.key, {
+      domain_id: domain,
+      name: "Bad layout",
+      items: [{ heading: "Nope", layout: "masonry" }],
+    })
+    expect(bad.status).toBe(400)
+  })
+
   test("a Heading is its own shape: it can't carry a link or a URL", async () => {
     const link = await h.createLink(editor.key, domain)
     const res = await h.post("/api/v1/link-trees", editor.key, {

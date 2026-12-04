@@ -94,3 +94,17 @@ so folding needs no script and the page's CSP is unchanged. The renderer drops
 a Section left with no Items, so a Heading never stands alone after its Links
 expire or are archived.
 
+## Amendment – 2026-12-04: Section layouts and anchors
+
+Each Heading carries a `layout` (`list`, `grid` or `carousel`, migration 0013)
+for its Section, drawn in CSS only: a two-column grid, or a row that swipes
+sideways with scroll snapping. Showcase-style image cards were left out,
+because a Link stores no preview image to show.
+
+Every Section also gets a fragment id derived from its Heading
+(`LinkTreeUtil.sectionAnchors`), shared by the page and the editor's "Copy
+section link", instead of a standalone page per Section with its own Slug.
+Anchors cost nothing on the hot path and need no new routes or Visit handling.
+The trade-off: renaming a Heading changes its anchor, and folded Sections open
+on arrival only in browsers that reveal a fragment's `<details>` ancestors.
+

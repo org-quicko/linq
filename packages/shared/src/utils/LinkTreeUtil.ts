@@ -1,4 +1,4 @@
-import type { LinkTreePage } from "../types/index.ts"
+import type { LinkTreePage, LinkTreeSectionLayout } from "../types/index.ts"
 
 /**
  * The Link Tree page, as one self-contained HTML document: no script, no
@@ -32,21 +32,35 @@ export class LinkTreeUtil {
     // first Heading form an untitled group. A Section with no Items left (its
     // Links expired or archived) is dropped, Heading and all.
     type Group = {
-      heading?: { text: string; collapsible: boolean }
+      heading?: { text: string; collapsible: boolean; layout: LinkTreeSectionLayout; id: string }
       items: { label: string; url: string }[]
     }
+    // Anchors come from every Heading, shown or not, so dropping an empty
+    // Section never renames the ones after it.
+    const anchors = LinkTreeUtil.sectionAnchors(
+      page.items.flatMap((entry) => ("heading" in entry ? [entry.heading] : [])),
+    )
     const groups: Group[] = [{ items: [] }]
     for (const entry of page.items) {
       if ("heading" in entry) {
-        groups.push({ heading: { text: entry.heading, collapsible: entry.collapsible }, items: [] })
+        groups.push({
+          heading: {
+            text: entry.heading,
+            collapsible: entry.collapsible,
+            // Pages cached before Section layouts carry none.
+            layout: entry.layout ?? "list",
+            id: anchors[groups.length - 1],
+          },
+          items: [],
+        })
       } else {
         groups[groups.length - 1].items.push(entry)
       }
     }
     // The stagger index: the header is 0, then every Heading and Item in page order.
     let i = 1
-    const list = (items: Group["items"]) =>
-      `<ul>${items
+    const list = (items: Group["items"], layout: LinkTreeSectionLayout = "list") =>
+      `<ul${layout === "list" ? "" : ` class="${layout}"`}>${items
         .map(
           (item) =>
             `<li style="--i:${++i}"><a class="item" href="${e(item.url)}">${e(item.label)}</a></li>`,
@@ -56,11 +70,13 @@ export class LinkTreeUtil {
       .filter((group) => group.items.length > 0)
       .map((group) => {
         if (!group.heading) return list(group.items)
-        const text = e(group.heading.text)
+        const { text, collapsible, layout, id } = group.heading
         // <details> folds the Section with no script, which the page's CSP forbids anyway.
-        return group.heading.collapsible
-          ? `<details class="section"><summary style="--i:${++i}">${text}</summary>${list(group.items)}</details>`
-          : `<section class="section"><h2 style="--i:${++i}">${text}</h2>${list(group.items)}</section>`
+        // The anchor sits on the summary, inside <details>, so browsers that reveal a
+        // fragment's ancestors open a folded Section when its link is followed.
+        return collapsible
+          ? `<details class="section"><summary id="${id}" style="--i:${++i}">${e(text)}</summary>${list(group.items, layout)}</details>`
+          : `<section class="section"><h2 id="${id}" style="--i:${++i}">${e(text)}</h2>${list(group.items, layout)}</section>`
       })
       .join("")
 
@@ -85,6 +101,31 @@ export class LinkTreeUtil {
       body +
       `</main></body></html>`
     )
+  }
+
+  /**
+   * The fragment id of each Section, in Heading order: the Heading's text
+   * lowercased, accents dropped, everything else between words turned into
+   * hyphens, then numbered on repeats (`links`, `links-2`). The page and the
+   * editor's "Copy section link" both use it, so the two always agree.
+   *
+   * @param headings - Every Heading's text, in page order.
+   * @returns One id per Heading, unique on the page.
+   */
+  static sectionAnchors(headings: string[]): string[] {
+    const seen = new Map<string, number>()
+    return headings.map((text) => {
+      const base =
+        text
+          .normalize("NFKD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "") || "section"
+      const count = (seen.get(base) ?? 0) + 1
+      seen.set(base, count)
+      return count === 1 ? base : `${base}-${count}`
+    })
   }
 
   /**
@@ -174,6 +215,12 @@ section.section{display:flex;flex-direction:column;gap:12px}
 details[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
 .section summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 details.section>ul{margin-top:8px}
+ul.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ul.carousel{flex-direction:row;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:20px;margin-inline:-20px;padding:2px 20px 6px;scrollbar-width:none;overscroll-behavior-x:contain}
+ul.carousel::-webkit-scrollbar{display:none}
+ul.carousel>li{flex:0 0 72%;scroll-snap-align:start}
+ul.grid>li,ul.carousel>li{display:flex}
+ul.grid .item,ul.carousel .item{flex:1;min-height:88px}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}}
 [data-animate] header,[data-animate] li,[data-animate] .section h2,[data-animate] .section summary{animation:rise 400ms var(--ease) both;animation-delay:calc(min(var(--i),10) * 40ms)}
 @media (prefers-reduced-motion:reduce){[data-animate] header,[data-animate] li,[data-animate] .section h2,[data-animate] .section summary{animation:none}.item{transition:background-color 150ms ease,border-color 150ms ease}.item:active{transform:none}.section summary::after{transition:none}}
