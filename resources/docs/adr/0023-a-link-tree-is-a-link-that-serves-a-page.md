@@ -76,3 +76,21 @@ tree does not block, since nobody can see its page; restoring it later still
 drops any Item whose Link was archived meanwhile, at render time. The check
 takes no lock, so a tree save and an archive of the same Link at the same
 moment can both succeed.
+
+## Amendment – 2026-12-04: Sections
+
+A Link Tree can group its Items into Sections under Headings. A Heading is a
+`link_tree_items` row with no `link_id` (migration 0012), in the same ordered
+list as the Items; the Items after it, up to the next Heading, are its
+Section. The alternative, a separate `link_tree_sections` table that Items
+point into, was rejected: one list keeps reordering a single operation (moving
+a Heading moves a Section boundary), and the cached page and the 50-entry cap
+need no new shape. The cost is that `link_id` is now nullable, so every reader
+of `link_tree_items` must allow for Headings, and Headings count toward
+`LINK_TREE_MAX_ITEMS` but not toward a tree's `item_count`.
+
+A collapsible Heading renders as `<details>`/`<summary>`, closed by default,
+so folding needs no script and the page's CSP is unchanged. The renderer drops
+a Section left with no Items, so a Heading never stands alone after its Links
+expire or are archived.
+

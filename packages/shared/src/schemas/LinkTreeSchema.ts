@@ -17,14 +17,16 @@ export const hexColorSchema = z
 const itemLabelSchema = z.string().trim().min(1).max(100)
 
 /**
- * One Item as a client sends it: either an existing Link on the tree's Domain,
- * or a URL that becomes a new short Link there. Strict, so an object carrying
- * both is a 400 rather than silently matching the first branch. Omitting
- * `label` uses the target Link's name.
+ * One Item as a client sends it: an existing Link on the tree's Domain, a URL
+ * that becomes a new short Link there, or a Heading that starts a Section.
+ * Strict, so an object carrying two shapes is a 400 rather than silently
+ * matching the first branch. Omitting `label` uses the target Link's name.
+ * A collapsible Heading folds its Section away until a visitor opens it.
  */
 export const linkTreeItemInputSchema = z.union([
   z.strictObject({ label: itemLabelSchema.optional(), link_id: uuidSchema }),
   z.strictObject({ label: itemLabelSchema.optional(), url: urlSchema }),
+  z.strictObject({ heading: itemLabelSchema, collapsible: z.boolean().default(false) }),
 ])
 
 const linkTreeFields = {

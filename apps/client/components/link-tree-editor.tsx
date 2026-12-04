@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { withScheme } from "../lib/api"
 import { useRun } from "../lib/hooks"
@@ -42,13 +43,17 @@ import {
   useUpdateLinkTreeMutation,
 } from "../lib/store/link-trees"
 
-/** One Item while it is being edited: an existing Link, or a URL that becomes one on save. */
+/**
+ * One entry while it is being edited: an existing Link, a URL that becomes one
+ * on save, or a Heading that starts a Section (its `label` is the heading text).
+ */
 type ItemDraft = {
   key: string
   label: string
   target:
     | { kind: "link"; id: string; name: string; short_url: string; domain_id: string }
     | { kind: "url"; url: string }
+    | { kind: "heading"; collapsible: boolean }
 }
 
 type Draft = {
@@ -177,6 +182,9 @@ function LinkTreeForm({
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial)
   const accentValid = HEX.test(draft.accent)
   const full = draft.items.length >= LINK_TREE_MAX_ITEMS
+  const blankHeading = draft.items.some(
+    (item) => item.target.kind === "heading" && !item.label.trim(),
+  )
 
   // A reload or closed tab would lose the draft; the browser asks first.
   // ponytail: sidebar navigation isn't guarded, the App Router has no blocker API yet.
@@ -200,7 +208,7 @@ function LinkTreeForm({
       ...current,
       domain_id: id,
       items: current.items.filter(
-        (item) => item.target.kind === "url" || item.target.domain_id === id,
+        (item) => item.target.kind !== "link" || item.target.domain_id === id,
       ),
     }))
   }
@@ -253,7 +261,7 @@ function LinkTreeForm({
         <Button
           type="button"
           className="cursor-pointer"
-          disabled={saving || !draft.name.trim() || !accentValid || !domainId}
+          disabled={saving || !draft.name.trim() || !accentValid || !domainId || blankHeading}
           onClick={submit}
         >
           {mode === "create" ? "Create link tree" : "Save changes"}
@@ -628,7 +636,9 @@ function ItemsEditor({
             setArmed(null)
           }}
           className={cn(
-            "flex items-center gap-2 rounded-lg border bg-card py-1.5 pr-1.5 pl-1 transition-[opacity,translate] duration-200 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none",
+            "flex items-center gap-2 rounded-lg border py-1.5 pr-1.5 pl-1 transition-[opacity,translate] duration-200 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none",
+            // A Heading is tinted, so the Sections read at a glance.
+            item.target.kind === "heading" ? "mt-2 bg-muted/60 first:mt-0" : "bg-card",
             dragging === item.key && "opacity-50",
           )}
         >
@@ -652,49 +662,63 @@ function ItemsEditor({
           >
             <GripVertical className="size-3.5" />
           </button>
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            {/* Reads as a field: a border on hover and focus, a pencil cue,
+          {item.target.kind === "heading" ? (
+            <HeadingFields
+              item={item}
+              collapsible={item.target.collapsible}
+              inputRef={(el) => {
+                if (el) titles.current.set(item.key, el)
+                else titles.current.delete(item.key)
+              }}
+              onChange={(next) =>
+                onChange(items.map((other) => (other.key === item.key ? next : other)))
+              }
+            />
+          ) : (
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              {/* Reads as a field: a border on hover and focus, a pencil cue,
                 and a muted placeholder naming the title used when it's empty. */}
-            <div className="group/title relative">
-              <input
-                ref={(el) => {
-                  if (el) titles.current.set(item.key, el)
-                  else titles.current.delete(item.key)
-                }}
-                aria-label={`Title for ${targetName(item)}`}
-                value={item.label}
-                placeholder={`Title (default: ${targetName(item)})`}
-                maxLength={100}
-                onChange={(event) =>
-                  onChange(
-                    items.map((other) =>
-                      other.key === item.key ? { ...other, label: event.target.value } : other,
-                    ),
-                  )
-                }
-                className="-ml-1.5 h-7 w-[calc(100%+0.375rem)] min-w-0 rounded-md border border-transparent bg-transparent pr-7 pl-1.5 text-sm font-medium outline-none transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:text-muted-foreground hover:border-input focus:border-ring focus:ring-3 focus:ring-ring/50"
-              />
-              <Pencil
-                aria-hidden
-                className="pointer-events-none absolute top-1/2 right-2 size-3 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity duration-150 group-focus-within/title:opacity-0 group-hover/title:opacity-100"
-              />
+              <div className="group/title relative">
+                <input
+                  ref={(el) => {
+                    if (el) titles.current.set(item.key, el)
+                    else titles.current.delete(item.key)
+                  }}
+                  aria-label={`Title for ${targetName(item)}`}
+                  value={item.label}
+                  placeholder={`Title (default: ${targetName(item)})`}
+                  maxLength={100}
+                  onChange={(event) =>
+                    onChange(
+                      items.map((other) =>
+                        other.key === item.key ? { ...other, label: event.target.value } : other,
+                      ),
+                    )
+                  }
+                  className="-ml-1.5 h-7 w-[calc(100%+0.375rem)] min-w-0 rounded-md border border-transparent bg-transparent pr-7 pl-1.5 text-sm font-medium outline-none transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:text-muted-foreground hover:border-input focus:border-ring focus:ring-3 focus:ring-ring/50"
+                />
+                <Pencil
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 right-2 size-3 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity duration-150 group-focus-within/title:opacity-0 group-hover/title:opacity-100"
+                />
+              </div>
+              <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                {item.target.kind === "link" ? (
+                  <>
+                    <Link2 className="size-3 shrink-0" />
+                    <span className="truncate">
+                      {item.target.short_url.replace(/^https?:\/\//, "")}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="size-3 shrink-0" />
+                    <span className="truncate">New short link to {item.target.url}</span>
+                  </>
+                )}
+              </span>
             </div>
-            <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-              {item.target.kind === "link" ? (
-                <>
-                  <Link2 className="size-3 shrink-0" />
-                  <span className="truncate">
-                    {item.target.short_url.replace(/^https?:\/\//, "")}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <Plus className="size-3 shrink-0" />
-                  <span className="truncate">New short link to {item.target.url}</span>
-                </>
-              )}
-            </span>
-          </div>
+          )}
           <IconButton
             icon={X}
             label={`Remove ${item.label || targetName(item)}`}
@@ -703,6 +727,53 @@ function ItemsEditor({
         </li>
       ))}
     </ol>
+  )
+}
+
+/**
+ * A Heading's row: its text, and whether its Section folds away on the page.
+ * The text is required; Save stays disabled while it is blank.
+ */
+function HeadingFields({
+  item,
+  collapsible,
+  inputRef,
+  onChange,
+}: {
+  item: ItemDraft
+  collapsible: boolean
+  inputRef: (el: HTMLInputElement | null) => void
+  onChange: (item: ItemDraft) => void
+}) {
+  const switchId = useId()
+  return (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+      <input
+        ref={inputRef}
+        aria-label="Section title"
+        aria-invalid={!item.label.trim() || undefined}
+        value={item.label}
+        placeholder="Section title"
+        maxLength={100}
+        onChange={(event) => onChange({ ...item, label: event.target.value })}
+        className="-ml-1.5 h-7 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 text-xs font-semibold tracking-wide uppercase outline-none transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-muted-foreground hover:border-input focus:border-ring focus:ring-3 focus:ring-ring/50"
+      />
+      <label
+        htmlFor={switchId}
+        className="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-muted-foreground"
+      >
+        <Switch
+          id={switchId}
+          size="sm"
+          checked={collapsible}
+          onCheckedChange={(on) =>
+            onChange({ ...item, target: { kind: "heading", collapsible: on } })
+          }
+          className="cursor-pointer"
+        />
+        Collapsible
+      </label>
+    </div>
   )
 }
 
@@ -737,7 +808,25 @@ function AddItem({
 
   return (
     <div className="flex flex-col gap-2.5 rounded-lg bg-muted/50 p-3">
-      <span className="text-xs font-medium text-muted-foreground">Add an item</span>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted-foreground">Add an item</span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="-my-1 cursor-pointer"
+          onClick={() =>
+            onAdd({
+              key: crypto.randomUUID(),
+              label: "",
+              target: { kind: "heading", collapsible: false },
+            })
+          }
+        >
+          <Plus />
+          Section heading
+        </Button>
+      </div>
       <LinkFilter
         value=""
         name=""
@@ -822,25 +911,38 @@ function draftFrom(tree: LinkTree | undefined, mode: "create" | "edit"): Draft {
     accent: tree?.tree.accent ?? LINK_TREE_DEFAULT_ACCENT,
     button_style: tree?.tree.button_style ?? "filled",
     tags: tree?.tags ?? [],
-    items: (tree?.tree.items ?? [])
-      .filter((item) => item.link.status === "active")
-      .map((item) => ({
-        key: item.id,
-        // The stored title, always: a saved Item shows what visitors see, not a placeholder.
-        label: item.label,
-        target: {
-          kind: "link" as const,
-          id: item.link.id,
-          name: item.link.name ?? item.link.slug,
-          short_url: item.link.short_url,
-          domain_id: tree?.domain_id ?? "",
+    items: (tree?.tree.items ?? []).flatMap((item): ItemDraft[] => {
+      if (item.type === "heading") {
+        return [
+          {
+            key: item.id,
+            label: item.label,
+            target: { kind: "heading", collapsible: item.collapsible },
+          },
+        ]
+      }
+      if (item.link.status !== "active") return []
+      return [
+        {
+          key: item.id,
+          // The stored title, always: a saved Item shows what visitors see, not a placeholder.
+          label: item.label,
+          target: {
+            kind: "link",
+            id: item.link.id,
+            name: item.link.name ?? item.link.slug,
+            short_url: item.link.short_url,
+            domain_id: tree?.domain_id ?? "",
+          },
         },
-      })),
+      ]
+    }),
   }
 }
 
 /** What an Item shows when its label is left empty, as the server will name it. */
 function targetName(item: ItemDraft): string {
+  if (item.target.kind === "heading") return item.label.trim() || "section"
   if (item.target.kind === "link") return item.target.name
   try {
     return new URL(item.target.url).host
@@ -850,6 +952,9 @@ function targetName(item: ItemDraft): string {
 }
 
 function itemInput(item: ItemDraft): LinkTreeItemInput {
+  if (item.target.kind === "heading") {
+    return { heading: item.label.trim(), collapsible: item.target.collapsible }
+  }
   const label = item.label.trim() || undefined
   return item.target.kind === "link"
     ? { link_id: item.target.id, label }
@@ -864,9 +969,13 @@ function previewPage(draft: Draft): LinkTreePage {
     appearance: draft.appearance,
     accent: HEX.test(draft.accent) ? draft.accent : LINK_TREE_DEFAULT_ACCENT,
     button_style: draft.button_style,
-    items: draft.items.map((item) => ({
-      label: item.label.trim() || targetName(item),
-      url: item.target.kind === "link" ? item.target.short_url : item.target.url,
-    })),
+    items: draft.items.map((item) =>
+      item.target.kind === "heading"
+        ? { heading: item.label.trim() || "Section", collapsible: item.target.collapsible }
+        : {
+            label: item.label.trim() || targetName(item),
+            url: item.target.kind === "link" ? item.target.short_url : item.target.url,
+          },
+    ),
   }
 }

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, setSystemTime, test } from "bun:test"
-import type { Link, LinkTree } from "@linq/shared"
+import type { Link, LinkTree, LinkTreeLinkItem } from "@linq/shared"
 import { MemoryCacheAdapter } from "../src/adapters/index.ts"
 import { createHarness, type Harness } from "./helpers/app.ts"
 import { testConfig } from "./helpers/db.ts"
@@ -33,6 +33,10 @@ async function createTree(body: Record<string, unknown> = {}): Promise<LinkTree>
   if (res.status !== 201) throw new Error(`createTree failed: ${res.status} ${await res.text()}`)
   return (await res.json()) as LinkTree
 }
+
+/** A tree's Items without its Headings, typed so `.link` reads directly. */
+const linkItems = (tree: LinkTree) =>
+  tree.tree.items.filter((item): item is LinkTreeLinkItem => item.type === "link")
 
 const page = (slug: string, init: RequestInit = {}) =>
   h.request(`/${slug}`, { host: HOST, headers: { "user-agent": DESKTOP }, ...init })
@@ -69,7 +73,7 @@ describe("POST /api/v1/link-trees", () => {
       items: [{ link_id: blog.id }, { link_id: docs.id, label: "Read the docs" }],
     })
     expect(tree.item_count).toBe(2)
-    expect(tree.tree.items.map((item) => [item.label, item.link.id])).toEqual([
+    expect(linkItems(tree).map((item) => [item.label, item.link.id])).toEqual([
       ["Blog", blog.id],
       ["Read the docs", docs.id],
     ])
@@ -79,7 +83,7 @@ describe("POST /api/v1/link-trees", () => {
     const tree = await createTree({
       items: [{ url: "https://example.com/talk", label: "My talk" }],
     })
-    const [item] = tree.tree.items
+    const [item] = linkItems(tree)
     expect(item.label).toBe("My talk")
     expect(item.link.destination).toBe("https://example.com/talk")
     // The Item's title names the new short Link too.
@@ -319,6 +323,54 @@ describe("the public page", () => {
     } finally {
       setSystemTime()
     }
+  })
+
+  test("Headings group the Items after them into Sections, collapsible ones fold away", async () => {
+    const intro = await h.createLink(editor.key, domain, { name: "Intro" })
+    const x = await h.createLink(editor.key, domain, { name: "X" })
+    const blog = await h.createLink(editor.key, domain, { name: "Blog" })
+    const tree = await createTree({
+      slug: "sectioned",
+      items: [
+        { link_id: intro.id },
+        { heading: "Socials" },
+        { link_id: x.id },
+        { heading: "Writing", collapsible: true },
+        { link_id: blog.id },
+        { heading: "Nothing yet" },
+      ],
+    })
+
+    expect(tree.item_count).toBe(3)
+    expect(tree.tree.items.map((item) => [item.type, item.label])).toEqual([
+      ["link", "Intro"],
+      ["heading", "Socials"],
+      ["link", "X"],
+      ["heading", "Writing"],
+      ["link", "Blog"],
+      ["heading", "Nothing yet"],
+    ])
+    expect(tree.tree.items[3]).toMatchObject({ type: "heading", collapsible: true })
+
+    const html = await (await page("sectioned")).text()
+    // Items before the first Heading stay at the top, untitled.
+    expect(html.indexOf(">Intro<")).toBeLessThan(html.indexOf(">Socials<"))
+    expect(html).toMatch(/<section class="section"><h2[^>]*>Socials<\/h2><ul>.*>X<\/a>/)
+    expect(html).toMatch(
+      /<details class="section"><summary[^>]*>Writing<\/summary><ul>.*>Blog<\/a>/,
+    )
+    // A Section with no Items isn't drawn at all.
+    expect(html).not.toContain("Nothing yet")
+  })
+
+  test("a Heading is its own shape: it can't carry a link or a URL", async () => {
+    const link = await h.createLink(editor.key, domain)
+    const res = await h.post("/api/v1/link-trees", editor.key, {
+      domain_id: domain,
+      name: "Bad",
+      items: [{ heading: "Mixed", link_id: link.id }],
+    })
+    expect(res.status).toBe(400)
   })
 
   test("editing an Item's Link and editing the tree both refresh the cached page", async () => {

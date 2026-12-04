@@ -28,11 +28,40 @@ export class LinkTreeUtil {
       ? `<img class="avatar" src="${e(page.image_url)}" alt="" width="88" height="88">`
       : `<div class="avatar monogram" aria-hidden="true">${monogram}</div>`
 
-    const items = page.items
-      .map(
-        (item, i) =>
-          `<li style="--i:${i + 2}"><a class="item" href="${e(item.url)}">${e(item.label)}</a></li>`,
-      )
+    // Each Heading opens a Section that runs to the next one; Items before the
+    // first Heading form an untitled group. A Section with no Items left (its
+    // Links expired or archived) is dropped, Heading and all.
+    type Group = {
+      heading?: { text: string; collapsible: boolean }
+      items: { label: string; url: string }[]
+    }
+    const groups: Group[] = [{ items: [] }]
+    for (const entry of page.items) {
+      if ("heading" in entry) {
+        groups.push({ heading: { text: entry.heading, collapsible: entry.collapsible }, items: [] })
+      } else {
+        groups[groups.length - 1].items.push(entry)
+      }
+    }
+    // The stagger index: the header is 0, then every Heading and Item in page order.
+    let i = 1
+    const list = (items: Group["items"]) =>
+      `<ul>${items
+        .map(
+          (item) =>
+            `<li style="--i:${++i}"><a class="item" href="${e(item.url)}">${e(item.label)}</a></li>`,
+        )
+        .join("")}</ul>`
+    const body = groups
+      .filter((group) => group.items.length > 0)
+      .map((group) => {
+        if (!group.heading) return list(group.items)
+        const text = e(group.heading.text)
+        // <details> folds the Section with no script, which the page's CSP forbids anyway.
+        return group.heading.collapsible
+          ? `<details class="section"><summary style="--i:${++i}">${text}</summary>${list(group.items)}</details>`
+          : `<section class="section"><h2 style="--i:${++i}">${text}</h2>${list(group.items)}</section>`
+      })
       .join("")
 
     const meta = [
@@ -53,7 +82,7 @@ export class LinkTreeUtil {
       `<body><main><header style="--i:0">${avatar}<h1>${title}</h1>` +
       (description ? `<p>${description}</p>` : "") +
       `</header>` +
-      (items ? `<ul>${items}</ul>` : "") +
+      body +
       `</main></body></html>`
     )
   }
@@ -137,9 +166,17 @@ ul{display:flex;flex-direction:column;gap:12px;list-style:none}
 [data-style=filled] .item:hover{background:color-mix(in oklab,var(--accent) 88%,var(--fg))}
 [data-style=outline] .item:hover{background:color-mix(in oklab,var(--accent) 8%,transparent)}
 [data-style=soft] .item:hover{background:color-mix(in oklab,var(--accent) 22%,var(--card))}}
+section.section{display:flex;flex-direction:column;gap:12px}
+.section h2,.section summary{padding:0 4px;color:var(--muted);font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.section summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;border-radius:10px;list-style:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.section summary::-webkit-details-marker{display:none}
+.section summary::after{content:"";flex:none;width:7px;height:7px;margin-right:4px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform 200ms var(--ease)}
+details[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
+.section summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+details.section>ul{margin-top:8px}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}}
-[data-animate] header,[data-animate] li{animation:rise 400ms var(--ease) both;animation-delay:calc(min(var(--i),10) * 40ms)}
-@media (prefers-reduced-motion:reduce){[data-animate] header,[data-animate] li{animation:none}.item{transition:background-color 150ms ease,border-color 150ms ease}.item:active{transform:none}}
+[data-animate] header,[data-animate] li,[data-animate] .section h2,[data-animate] .section summary{animation:rise 400ms var(--ease) both;animation-delay:calc(min(var(--i),10) * 40ms)}
+@media (prefers-reduced-motion:reduce){[data-animate] header,[data-animate] li,[data-animate] .section h2,[data-animate] .section summary{animation:none}.item{transition:background-color 150ms ease,border-color 150ms ease}.item:active{transform:none}.section summary::after{transition:none}}
 `
     .trim()
     .replace(/\n/g, "")

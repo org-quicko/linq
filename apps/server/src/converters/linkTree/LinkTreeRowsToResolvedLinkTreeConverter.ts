@@ -19,11 +19,15 @@ export class LinkTreeRowsToResolvedLinkTreeConverter {
       appearance: tree.appearance,
       accent: tree.accent,
       button_style: tree.button_style,
-      items: items.map((item) => ({
-        label: item.label,
-        url: `/${item.slug}`,
-        expires_at: item.expires_at?.getTime() ?? null,
-      })),
+      items: items.map((item) =>
+        item.link_id === null
+          ? { heading: item.label, collapsible: item.collapsible }
+          : {
+              label: item.label,
+              url: `/${item.slug}`,
+              expires_at: item.expires_at?.getTime() ?? null,
+            },
+      ),
     }
   }
 }

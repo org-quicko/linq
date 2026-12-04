@@ -19,19 +19,24 @@ export class LinkTreeRowsToLinkTreeConverter {
         appearance: tree.appearance,
         accent: tree.accent,
         button_style: tree.button_style,
-        items: items.map((item) => ({
-          id: item.id,
-          label: item.label,
-          link: {
-            id: item.link_id,
-            slug: item.slug,
-            short_url: UrlUtil.shortUrl(item.domain_host, item.slug),
-            name: item.name,
-            destination: item.destination,
-            status: item.status,
-            expires_at: item.expires_at?.toISOString() ?? null,
-          },
-        })),
+        items: items.map((item) =>
+          item.link_id === null
+            ? { id: item.id, type: "heading", label: item.label, collapsible: item.collapsible }
+            : {
+                id: item.id,
+                type: "link",
+                label: item.label,
+                link: {
+                  id: item.link_id,
+                  slug: item.slug,
+                  short_url: UrlUtil.shortUrl(item.domain_host, item.slug),
+                  name: item.name,
+                  destination: item.destination,
+                  status: item.status,
+                  expires_at: item.expires_at?.toISOString() ?? null,
+                },
+              },
+        ),
       },
     }
   }

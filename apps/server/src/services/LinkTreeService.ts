@@ -21,6 +21,7 @@ import { LinkService, type PreparedLink } from "./LinkService.ts"
 type PreparedItem =
   | { label: string; link_id: string }
   | { label: string | undefined; prepared: PreparedLink }
+  | { heading: string; collapsible: boolean }
 
 /**
  * Link Trees: a Link of type `tree`, its page settings and its ordered Items.
@@ -83,8 +84,8 @@ export class LinkTreeService {
   }
 
   /**
-   * What a tree's public page is built from: its settings and the Items whose
-   * Link is still active. Expiry is left to the redirect, since an Item can
+   * What a tree's public page is built from: its settings, its Headings and
+   * the Items whose Link is still active. Expiry is left to the redirect, since an Item can
    * lapse while its page is cached. Static, because `RedirectService` reads it
    * on the hot path without depending on this service.
    *
@@ -102,7 +103,9 @@ export class LinkTreeService {
       .where("link_id", "=", treeId)
       .executeTakeFirstOrThrow()
     const items = await LinkTreeService.itemQuery(db, treeId)
-      .where("links.status", "=", "active")
+      .where((eb) =>
+        eb.or([eb("links.status", "=", "active"), eb("link_tree_items.link_id", "is", null)]),
+      )
       .execute()
     return { tree, items }
   }
@@ -192,6 +195,7 @@ export class LinkTreeService {
 
   /**
    * The Items joined to their target Links and Domain, in `position` order.
+   * Left joins, so Headings (no Link) come through with null Link columns.
    *
    * @param db - The database or transaction to read from.
    * @param treeId - id of the tree's Link.
@@ -200,11 +204,12 @@ export class LinkTreeService {
   private static itemQuery(db: Db, treeId: string) {
     return db
       .selectFrom("link_tree_items")
-      .innerJoin("links", "links.id", "link_tree_items.link_id")
-      .innerJoin("domains", "domains.id", "links.domain_id")
+      .leftJoin("links", "links.id", "link_tree_items.link_id")
+      .leftJoin("domains", "domains.id", "links.domain_id")
       .select([
         "link_tree_items.id",
         "link_tree_items.label",
+        "link_tree_items.collapsible",
         "link_tree_items.link_id",
         "links.slug",
         "links.name",
@@ -261,6 +266,7 @@ export class LinkTreeService {
 
     return Promise.all(
       inputs.map(async (item): Promise<PreparedItem> => {
+        if ("heading" in item) return { heading: item.heading, collapsible: item.collapsible }
         if ("link_id" in item) {
           const link = byId.get(item.link_id)!
           return { label: item.label ?? link.name ?? link.slug, link_id: item.link_id }
@@ -294,6 +300,17 @@ export class LinkTreeService {
     const created: LinkRow[] = []
     const rows = []
     for (const [position, item] of items.entries()) {
+      if ("heading" in item) {
+        rows.push({
+          id: Bun.randomUUIDv7(),
+          tree_id: treeId,
+          position,
+          label: item.heading,
+          link_id: null,
+          collapsible: item.collapsible,
+        })
+        continue
+      }
       let linkId: string
       let label: string
       if ("prepared" in item) {
@@ -305,7 +322,14 @@ export class LinkTreeService {
         linkId = item.link_id
         label = item.label
       }
-      rows.push({ id: Bun.randomUUIDv7(), tree_id: treeId, position, label, link_id: linkId })
+      rows.push({
+        id: Bun.randomUUIDv7(),
+        tree_id: treeId,
+        position,
+        label,
+        link_id: linkId,
+        collapsible: false,
+      })
     }
     if (rows.length) await tx.insertInto("link_tree_items").values(rows).execute()
     return created

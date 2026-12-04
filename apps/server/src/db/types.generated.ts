@@ -69,7 +69,9 @@ export interface DB {
     tree_id: string
     position: number
     label: string
-    link_id: string
+    /** Null for a Heading. */
+    link_id: string | null
+    collapsible: Generated<boolean>
   }
   rules: {
     id: Generated<string>

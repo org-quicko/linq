@@ -42,5 +42,8 @@ export type ResolvedTarget = {
  * mutation arrives to clear it.
  */
 export type ResolvedLinkTree = Omit<LinkTreePage, "items"> & {
-  items: { label: string; url: string; expires_at: number | null }[]
+  items: (
+    | { label: string; url: string; expires_at: number | null }
+    | { heading: string; collapsible: boolean }
+  )[]
 }

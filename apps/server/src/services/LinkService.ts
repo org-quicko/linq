@@ -417,7 +417,8 @@ export class LinkService {
         // A correlated subquery, not a join: `rules` is 1:N and every other join
         // here is 1:1, so joining it directly would multiply rows.
         sql<number>`(select count(*) from rules where rules.link_id = links.id)`.as("rule_count"),
-        sql<number>`(select count(*) from link_tree_items where link_tree_items.tree_id = links.id)`.as(
+        // Headings (no link_id) aren't Items, so they don't count.
+        sql<number>`(select count(link_id) from link_tree_items where link_tree_items.tree_id = links.id)`.as(
           "item_count",
         ),
         // Same reason: `link_tags` is 1:N. Sorted so the order is stable across reads.

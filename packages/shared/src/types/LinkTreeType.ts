@@ -23,9 +23,24 @@ export type LinkTreeStyle = {
   button_style: LinkTreeButtonStyle
 }
 
-/** One Item as the API returns it, with the Link it targets. */
-export type LinkTreeItem = {
+/**
+ * One entry of a tree's ordered list as the API returns it: an Item with the
+ * Link it targets, or a Heading that starts a Section.
+ */
+export type LinkTreeItem = LinkTreeLinkItem | LinkTreeHeading
+
+/** A Heading: the Items after it, up to the next Heading, are its Section. */
+export type LinkTreeHeading = {
   id: string
+  type: "heading"
+  label: string
+  collapsible: boolean
+}
+
+/** An Item, with the Link it targets. */
+export type LinkTreeLinkItem = {
+  id: string
+  type: "link"
   label: string
   link: {
     id: string
@@ -61,8 +76,13 @@ export type LinkTreeItemInput = z.infer<typeof linkTreeItemInputSchema>
 export type LinkTreePage = LinkTreeStyle & {
   title: string
   description: string | null
-  items: { label: string; url: string }[]
+  items: LinkTreePageEntry[]
 }
+
+/** One entry of a page: an Item's button, or a Heading that starts a Section. */
+export type LinkTreePageEntry =
+  | { label: string; url: string }
+  | { heading: string; collapsible: boolean }
 
 /** A `link_trees` row. */
 export type LinkTreeRow = LinkTreeStyle & { link_id: string }
@@ -73,18 +93,34 @@ export type LinkTreeItemRow = {
   tree_id: string
   position: number
   label: string
-  link_id: string
+  /** Null for a Heading. */
+  link_id: string | null
+  collapsible: boolean
 }
 
-/** A `link_tree_items` row joined to the Link it targets, in `position` order. */
+/** A `link_tree_items` row joined to the Link it targets (none for a Heading), in `position` order. */
 export type LinkTreeItemJoinedRow = {
   id: string
   label: string
-  link_id: string
-  slug: string
-  name: string | null
-  destination: string | null
-  status: "active" | "archived"
-  expires_at: Date | null
-  domain_host: string
-}
+  collapsible: boolean
+} & (
+  | {
+      link_id: string
+      slug: string
+      name: string | null
+      destination: string | null
+      status: "active" | "archived"
+      expires_at: Date | null
+      domain_host: string
+    }
+  | {
+      /** A Heading: no Link, so every joined column is null too. */
+      link_id: null
+      slug: null
+      name: null
+      destination: null
+      status: null
+      expires_at: null
+      domain_host: null
+    }
+)

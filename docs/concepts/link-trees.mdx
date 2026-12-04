@@ -32,6 +32,24 @@ Each item on a tree page is an ordered entry with:
 
 Items are managed as a sub-resource of the tree link. The order of items in the response is the order they appear on the rendered page.
 
+## Sections
+
+Group items under headings, such as "Socials", "Writing" or "Shop", by adding a **heading** to the item list. A heading is an entry with text and no target link. The items after it, up to the next heading, form its section, and items before the first heading appear at the top with no title.
+
+Mark a heading **collapsible** to fold its section away until a visitor taps the heading. Folding works without any script on the page.
+
+```json
+"items": [
+  { "link_id": "<about link id>" },
+  { "heading": "Socials" },
+  { "link_id": "<x link id>" },
+  { "heading": "Writing", "collapsible": true },
+  { "link_id": "<blog link id>" }
+]
+```
+
+In responses, each entry carries a `type` of `link` or `heading`. Headings count toward the 50-entry limit but not toward a tree's `item_count`. A section with no items to show (for example, because its links have expired) is left off the page.
+
 ## QR Codes
 
 Tree links support the same QR code generation as redirect links. A QR code for a tree link encodes the tree's own short URL (`https://<domain>/<slug>`), which always resolves to the hosted page. You can generate multiple QR codes per tree link, each with its own color scheme and dot/corner pattern.
@@ -48,4 +66,4 @@ When a link-preview crawler (Slack, iMessage, Twitter) hits the tree's short URL
 
 ## Link Lifecycle
 
-Tree links follow the same active → archived → purged lifecycle as redirect links. Archiving a tree link stops the hosted page from being served. Purging destroys the link row, releases the slug, and destroys all associated visit records permanently. Archiving and purging require an `admin`-role API key.
+Tree links follow the same active → archived → purged lifecycle as redirect links. A link that an active tree lists as an item can't be archived: remove it from the tree first, or archive the tree. Archiving a tree link stops the hosted page from being served. Purging destroys the link row, releases the slug, and destroys all associated visit records permanently. Archiving and purging require an `admin`-role API key.

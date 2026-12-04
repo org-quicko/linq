@@ -51,6 +51,18 @@ the same **Domain**. One **Link** can be the target of Items on several Link
 Trees, and a **Link Tree** is never an Item's target.
 _Avoid_: Button, entry, tile
 
+**Heading**:
+A titled divider in a **Link Tree**'s ordered list. It starts a **Section** and
+targets no **Link**. A Heading can be collapsible, so its **Section** stays
+folded until a visitor opens it.
+_Avoid_: Category, group title, divider
+
+**Section**:
+The **Items** that follow a **Heading**, up to the next one. **Items** before
+the first Heading belong to no Section. A Section with no **Items** to show is
+left off the page.
+_Avoid_: Category, group, catalogue
+
 **OG Preview**:
 A **Link**'s own Open Graph title, description and image, shown by chat and
 social apps that unfurl it.

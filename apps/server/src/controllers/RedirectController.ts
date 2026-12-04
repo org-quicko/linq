@@ -1,4 +1,9 @@
-import { LinkTreeUtil, type ResolvedLinkTree, SLUG_PATTERN } from "@linq/shared"
+import {
+  type LinkTreePageEntry,
+  LinkTreeUtil,
+  type ResolvedLinkTree,
+  SLUG_PATTERN,
+} from "@linq/shared"
 import type { Context } from "hono"
 import type { Config } from "../config.ts"
 import { URLSearchParamsToQueryParamsConverter } from "../converters/index.ts"
@@ -175,7 +180,8 @@ export class RedirectController {
 
   /**
    * A Link Tree's public page. Items whose Link expired after the page was
-   * cached are dropped here, since no mutation arrives to clear the entry. The
+   * cached are dropped here, since no mutation arrives to clear the entry.
+   * Headings pass through; the renderer drops a Section left with no Items. The
    * page is script-free, so the CSP allows nothing but inline style and images.
    *
    * @param c - Hono request context.
@@ -186,9 +192,13 @@ export class RedirectController {
    */
   private static linkTreePage(c: Context, host: string, slug: string, tree: ResolvedLinkTree) {
     const now = Date.now()
-    const items = tree.items
-      .filter((item) => item.expires_at === null || item.expires_at > now)
-      .map(({ label, url }) => ({ label, url }))
+    const items = tree.items.flatMap((item): LinkTreePageEntry[] =>
+      "heading" in item
+        ? [item]
+        : item.expires_at === null || item.expires_at > now
+          ? [{ label: item.label, url: item.url }]
+          : [],
+    )
     c.header("cache-control", "no-store")
     c.header(
       "content-security-policy",

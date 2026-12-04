@@ -41,7 +41,8 @@ describe("LinkTreeUtil.renderPage", () => {
   test("falls back to the default accent rather than injecting an invalid one", () => {
     const html = LinkTreeUtil.renderPage({ ...PAGE, accent: "red;}body{display:none" })
     expect(html).toContain("--accent:#171717")
-    expect(html).not.toContain("display:none")
+    // The injected rule, not the page's own CSS, which hides the <details> marker.
+    expect(html).not.toContain("body{display:none")
   })
 
   test("escapes text and attributes", () => {
