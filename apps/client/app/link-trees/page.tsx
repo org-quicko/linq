@@ -16,16 +16,20 @@ import { useRouter } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
 import { AppShell } from "@/components/app-shell"
 import { When } from "@/components/common"
-import { LinkTreeFormDialog } from "@/components/link-tree-form-dialog"
 import {
+  BulkArchiveBar,
   Collection,
   DomainPicker,
   IconButton,
   PageHeader,
   RowCard,
   RowCardTile,
+  type Selection,
+  SelectTile,
   ShortLink,
+  shortLinkText,
   Tag,
+  useSelection,
 } from "@/components/patterns"
 import { ShareMenu } from "@/components/share-menu"
 import { Button } from "@/components/ui/button"
@@ -52,9 +56,6 @@ import {
 import { useDebounced, useRun } from "../../lib/hooks"
 import { useArchiveLinkMutation, useLinksFeedInfiniteQuery } from "../../lib/store/links"
 
-/** Create, Edit and Duplicate all go through one dialog; `null` means closed. */
-type DialogState = { mode: "create" | "edit"; link?: Link } | null
-
 /** Every active Link Tree: one short link per page of links. */
 export default function LinkTreesPage() {
   return <AppShell>{(actor) => <LinkTreesList actor={actor} />}</AppShell>
@@ -63,7 +64,7 @@ export default function LinkTreesPage() {
 function LinkTreesList({ actor }: { actor: Actor }) {
   const [search, setSearch] = useState("")
   const [domain_id, setDomainId] = useState("")
-  const [dialog, setDialog] = useState<DialogState>(null)
+  const router = useRouter()
   const settledSearch = useDebounced(search)
 
   const trees = useLinksFeedInfiniteQuery({
@@ -73,6 +74,8 @@ function LinkTreesList({ actor }: { actor: Actor }) {
     search: settledSearch || undefined,
   })
   const rows = trees.data?.pages.flatMap((page: Page<Link>) => page.data) ?? []
+  const selection = useSelection(rows)
+  const archivable = PermissionUtil.can.archiveLink(actor)
   const filtering = Boolean(settledSearch || domain_id)
 
   // The same sentinel-plus-button paging as Short links.
@@ -98,7 +101,7 @@ function LinkTreesList({ actor }: { actor: Actor }) {
           description="A single short link that opens a page of your other links."
           actions={
             PermissionUtil.can.createLink(actor) ? (
-              <Button type="button" onClick={() => setDialog({ mode: "create" })}>
+              <Button type="button" onClick={() => router.push("/link-trees/new/")}>
                 <Plus className="size-3.5" />
                 Create link tree
               </Button>
@@ -130,6 +133,9 @@ function LinkTreesList({ actor }: { actor: Actor }) {
           </InputGroup>
           <DomainPicker multiple value={domain_id} onChange={setDomainId} />
         </div>
+        {archivable && rows.length > 0 ? (
+          <BulkArchiveBar selection={selection} noun="link tree" />
+        ) : null}
       </div>
 
       <div className="no-scrollbar flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-7 pb-6">
@@ -143,10 +149,11 @@ function LinkTreesList({ actor }: { actor: Actor }) {
           {(link: Link) => (
             <LinkTreeRow
               key={link.id}
+              selection={archivable ? selection : undefined}
               actor={actor}
               link={link}
-              onEdit={() => setDialog({ mode: "edit", link })}
-              onDuplicate={() => setDialog({ mode: "create", link })}
+              onEdit={() => router.push(`/link-trees/edit/?id=${link.id}`)}
+              onDuplicate={() => router.push(`/link-trees/new/?from=${link.id}`)}
             />
           )}
         </Collection>
@@ -164,16 +171,6 @@ function LinkTreesList({ actor }: { actor: Actor }) {
           </div>
         ) : null}
       </div>
-
-      {dialog ? (
-        <LinkTreeFormDialog
-          key={`${dialog.mode}-${dialog.link?.id ?? "new"}`}
-          open
-          onOpenChange={(next) => !next && setDialog(null)}
-          mode={dialog.mode}
-          link={dialog.link}
-        />
-      ) : null}
     </div>
   )
 }
@@ -181,11 +178,13 @@ function LinkTreesList({ actor }: { actor: Actor }) {
 function LinkTreeRow({
   actor,
   link,
+  selection,
   onEdit,
   onDuplicate,
 }: {
   actor: Actor
   link: Link
+  selection?: Selection
   onEdit: () => void
   onDuplicate: () => void
 }) {
@@ -204,9 +203,11 @@ function LinkTreeRow({
       <RowCard
         className="px-5 py-3"
         tile={
-          <RowCardTile>
-            <ListTree className="size-4" />
-          </RowCardTile>
+          <SelectTile selection={selection} id={link.id} label={shortLinkText(link)}>
+            <RowCardTile>
+              <ListTree className="size-4" />
+            </RowCardTile>
+          </SelectTile>
         }
         actions={
           <>

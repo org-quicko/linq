@@ -4,7 +4,6 @@ import {
   LINK_TREE_ACCENTS,
   LINK_TREE_DEFAULT_ACCENT,
   LINK_TREE_MAX_ITEMS,
-  type Link,
   type LinkTree,
   type LinkTreeAppearance,
   type LinkTreeButtonStyle,
@@ -14,7 +13,8 @@ import {
 } from "@linq/shared"
 import { skipToken } from "@reduxjs/toolkit/query/react"
 import { cn } from "cn"
-import { GripVertical, Link2, Pencil, Plus, X } from "lucide-react"
+import { ArrowLeft, GripVertical, Link2, Pencil, Plus, X } from "lucide-react"
+import { useRouter } from "next/navigation"
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Field } from "@/components/common"
 import { ShortLinkField } from "@/components/link-form-dialog"
@@ -79,62 +79,72 @@ const BUTTON_STYLES: { value: LinkTreeButtonStyle; label: string }[] = [
 const HEX = /^#[0-9a-fA-F]{6}$/
 
 /**
- * Create, Edit and Duplicate for a Link Tree, in one dialog — the same shape
- * as `LinkFormDialog`. `link` is the tree being edited (`mode` `"edit"`) or
- * the one being duplicated (`mode` `"create"`); either way its page is loaded
- * first, since the list row carries only the Link.
+ * Create, Edit and Duplicate for a Link Tree, as a page of its own. `id` is
+ * the tree being edited (`mode` `"edit"`) or the one being duplicated (`mode`
+ * `"create"`); either way its page is loaded first, since nothing else on the
+ * route carries it.
  */
-export function LinkTreeFormDialog({
-  open,
-  onOpenChange,
-  mode,
-  link,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  mode: "create" | "edit"
-  link?: Link
-}) {
-  const tree = useGetLinkTreeQuery(link?.id ?? skipToken)
+export function LinkTreeEditor({ mode, id }: { mode: "create" | "edit"; id?: string }) {
+  const router = useRouter()
+  const tree = useGetLinkTreeQuery(id ?? skipToken)
+  const title = mode === "edit" ? "Edit link tree" : id ? "Duplicate link tree" : "Create link tree"
 
-  if (link && !tree.data) {
+  if (id && !tree.data) {
     return (
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-[960px]">
-          <DialogHeader>
-            <DialogTitle>
-              {mode === "create" ? "Duplicate link tree" : "Edit link tree"}
-            </DialogTitle>
-            <DialogDescription className="sr-only">Loading the link tree.</DialogDescription>
-          </DialogHeader>
+      <div className="flex h-full min-h-0 flex-col">
+        <EditorHeader title={title} onBack={() => router.push("/link-trees/")} />
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-7 py-6">
           {tree.isError ? (
             <p className="text-sm text-destructive">Could not load this link tree.</p>
           ) : (
-            <div className="flex flex-col gap-3">
+            <>
               <Skeleton className="h-9 w-full" />
               <Skeleton className="h-9 w-full" />
               <Skeleton className="h-24 w-full" />
-            </div>
+            </>
           )}
-        </DialogContent>
-      </Dialog>
+        </div>
+      </div>
     )
   }
 
-  return <LinkTreeForm open={open} onOpenChange={onOpenChange} mode={mode} tree={tree.data} />
+  return <LinkTreeForm mode={mode} title={title} tree={tree.data} />
+}
+
+/** The page's top bar: back to the list, the title, and the page's actions. */
+function EditorHeader({
+  title,
+  onBack,
+  children,
+}: {
+  title: string
+  onBack: () => void
+  children?: ReactNode
+}) {
+  return (
+    <header className="flex shrink-0 flex-wrap items-center gap-3 border-b px-7 py-4">
+      <IconButton icon={ArrowLeft} label="Back to link trees" onClick={onBack} />
+      <div className="min-w-0">
+        <h1 className="font-heading text-xl font-semibold">{title}</h1>
+        <p className="text-sm text-muted-foreground">
+          One short link that opens a page listing your other links.
+        </p>
+      </div>
+      {children ? <div className="ml-auto flex items-center gap-2">{children}</div> : null}
+    </header>
+  )
 }
 
 function LinkTreeForm({
-  open,
-  onOpenChange,
   mode,
+  title,
   tree,
 }: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
   mode: "create" | "edit"
+  title: string
   tree?: LinkTree
 }) {
+  const router = useRouter()
   const domains = useListDomainsQuery({ limit: 200 })
   const activeDomains = (domains.data?.data ?? []).filter((domain) => domain.status === "active")
   const [createLinkTree] = useCreateLinkTreeMutation()
@@ -168,9 +178,20 @@ function LinkTreeForm({
   const accentValid = HEX.test(draft.accent)
   const full = draft.items.length >= LINK_TREE_MAX_ITEMS
 
+  // A reload or closed tab would lose the draft; the browser asks first.
+  // ponytail: sidebar navigation isn't guarded, the App Router has no blocker API yet.
+  useEffect(() => {
+    if (!dirty || saving) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [dirty, saving])
+
+  const leave = () => router.push("/link-trees/")
+
   function requestClose() {
     if (dirty && !saving) setConfirmDiscard(true)
-    else onOpenChange(false)
+    else leave()
   }
 
   function changeDomain(id: string) {
@@ -209,7 +230,7 @@ function LinkTreeForm({
         {
           success: "Link tree created.",
           fallback: "Could not create the link tree.",
-          onSuccess: () => onOpenChange(false),
+          onSuccess: leave,
         },
       )
     }
@@ -219,161 +240,147 @@ function LinkTreeForm({
           id: (tree as LinkTree).id,
           body: { ...page, description: draft.description.trim() || null, image_url },
         }).unwrap(),
-      { success: "Saved.", fallback: "Could not save.", onSuccess: () => onOpenChange(false) },
+      { success: "Saved.", fallback: "Could not save.", onSuccess: leave },
     )
   }
 
   return (
-    <>
-      <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : requestClose())}>
-        <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-[960px]">
-          <div className="grid md:grid-cols-[minmax(0,1fr)_360px]">
-            <div className="flex min-w-0 flex-col gap-5 p-6">
-              <DialogHeader>
-                <DialogTitle>
-                  {mode === "create" ? "Create link tree" : "Edit link tree"}
-                </DialogTitle>
-                <DialogDescription>
-                  One short link that opens a page listing your other links.
-                </DialogDescription>
-              </DialogHeader>
+    <div className="flex h-full min-h-0 flex-col">
+      <EditorHeader title={title} onBack={requestClose}>
+        <Button type="button" variant="outline" className="cursor-pointer" onClick={requestClose}>
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          className="cursor-pointer"
+          disabled={saving || !draft.name.trim() || !accentValid || !domainId}
+          onClick={submit}
+        >
+          {mode === "create" ? "Create link tree" : "Save changes"}
+        </Button>
+      </EditorHeader>
 
-              {/* -m-1/p-1, as in LinkFormDialog: room for focus rings at the scroll edge. */}
-              <div className="no-scrollbar -m-1 flex max-h-[68vh] flex-col gap-6 overflow-y-auto p-1">
-                <Section title="Page">
-                  <Field label="Title">
-                    <Input
-                      value={draft.name}
-                      onChange={(event) => set("name", event.target.value)}
-                      placeholder="Ada Lovelace"
-                      maxLength={200}
-                    />
-                  </Field>
-                  <Field
-                    label="Short link"
-                    hint={
-                      mode === "edit"
-                        ? "Short links can't be changed after creation — existing copies would stop working."
-                        : undefined
-                    }
-                  >
-                    <ShortLinkField
-                      mode={mode}
-                      domain_host={tree?.domain_host}
-                      domain_id={domainId ?? ""}
-                      domains={activeDomains}
-                      onDomainChange={changeDomain}
-                      slug={draft.slug}
-                      onSlugChange={(slug) => set("slug", slug)}
-                    />
-                  </Field>
-                  <Field label="Description">
-                    <Textarea
-                      value={draft.description}
-                      onChange={(event) => set("description", event.target.value)}
-                      placeholder="A line or two about you"
-                      maxLength={500}
-                      rows={2}
-                      className="min-h-0 resize-none"
-                    />
-                  </Field>
-                  <Field
-                    label="Image URL"
-                    hint="Shown as a round avatar. Leave empty for an initial."
-                  >
-                    <Input
-                      value={draft.image_url}
-                      onChange={(event) => set("image_url", event.target.value)}
-                      placeholder="example.com/avatar.png"
-                    />
-                  </Field>
-                  {imageSrc && brokenImage === imageSrc ? (
-                    <p aria-live="polite" className="-mt-4 text-xs text-destructive">
-                      This doesn't look like an image. Use a direct image link (right-click the
-                      image → Copy image address), not a page that shows it.
-                    </p>
-                  ) : null}
-                  <Field label="Tags">
-                    <TagPicker
-                      value={draft.tags}
-                      onChange={(tags) => set("tags", tags)}
-                      creatable
-                      placeholder="No tags"
-                    />
-                  </Field>
-                </Section>
+      {/* relative: absolutely positioned descendants (sr-only labels) anchor here,
+          not to the document, which they would otherwise stretch into scrolling. */}
+      <div className="no-scrollbar relative min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto grid w-full max-w-6xl gap-10 px-7 py-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="flex min-w-0 flex-col gap-6">
+            <Section title="Page">
+              <Field label="Title">
+                <Input
+                  value={draft.name}
+                  onChange={(event) => set("name", event.target.value)}
+                  placeholder="Ada Lovelace"
+                  maxLength={200}
+                />
+              </Field>
+              <Field
+                label="Short link"
+                hint={
+                  mode === "edit"
+                    ? "Short links can't be changed after creation — existing copies would stop working."
+                    : undefined
+                }
+              >
+                <ShortLinkField
+                  mode={mode}
+                  domain_host={tree?.domain_host}
+                  domain_id={domainId ?? ""}
+                  domains={activeDomains}
+                  onDomainChange={changeDomain}
+                  slug={draft.slug}
+                  onSlugChange={(slug) => set("slug", slug)}
+                />
+              </Field>
+              <Field label="Description">
+                <Textarea
+                  value={draft.description}
+                  onChange={(event) => set("description", event.target.value)}
+                  placeholder="A line or two about you"
+                  maxLength={500}
+                  rows={2}
+                  className="min-h-0 resize-none"
+                />
+              </Field>
+              <Field label="Image URL" hint="Shown as a round avatar. Leave empty for an initial.">
+                <Input
+                  value={draft.image_url}
+                  onChange={(event) => set("image_url", event.target.value)}
+                  placeholder="example.com/avatar.png"
+                />
+              </Field>
+              {imageSrc && brokenImage === imageSrc ? (
+                <p aria-live="polite" className="-mt-4 text-xs text-destructive">
+                  This doesn't look like an image. Use a direct image link (right-click the image →
+                  Copy image address), not a page that shows it.
+                </p>
+              ) : null}
+              <Field label="Tags">
+                <TagPicker
+                  value={draft.tags}
+                  onChange={(tags) => set("tags", tags)}
+                  creatable
+                  placeholder="No tags"
+                />
+              </Field>
+            </Section>
 
-                <Section title="Appearance">
-                  <Row label="Theme">
-                    <Segmented
-                      label="Theme"
-                      value={draft.appearance}
-                      options={APPEARANCES}
-                      onChange={(appearance) => set("appearance", appearance)}
-                    />
-                  </Row>
-                  <Row label="Buttons">
-                    <Segmented
-                      label="Button style"
-                      value={draft.button_style}
-                      options={BUTTON_STYLES}
-                      onChange={(style) => set("button_style", style)}
-                    />
-                  </Row>
-                  <Row label="Accent">
-                    <AccentPicker
-                      value={draft.accent}
-                      onChange={(accent) => set("accent", accent)}
-                    />
-                  </Row>
-                  <AccentHint accent={draft.accent} style={draft.button_style} />
-                </Section>
+            <Section title="Appearance">
+              <Row label="Theme">
+                <Segmented
+                  label="Theme"
+                  value={draft.appearance}
+                  options={APPEARANCES}
+                  onChange={(appearance) => set("appearance", appearance)}
+                />
+              </Row>
+              <Row label="Buttons">
+                <Segmented
+                  label="Button style"
+                  value={draft.button_style}
+                  options={BUTTON_STYLES}
+                  onChange={(style) => set("button_style", style)}
+                />
+              </Row>
+              <Row label="Accent">
+                <AccentPicker value={draft.accent} onChange={(accent) => set("accent", accent)} />
+              </Row>
+              <AccentHint accent={draft.accent} style={draft.button_style} />
+            </Section>
 
-                <Section
-                  title="Items"
-                  aside={
-                    <span className="text-xs text-muted-foreground tabular-nums">
-                      {draft.items.length}/{LINK_TREE_MAX_ITEMS}
-                    </span>
-                  }
-                >
-                  <ItemsEditor
-                    items={draft.items}
-                    onChange={(items) => set("items", items)}
-                    focusKey={lastAdded}
-                  />
-                  <AddItem
-                    domainId={domainId ?? ""}
-                    disabled={full}
-                    onAdd={(item) => {
-                      set("items", [...draft.items, item])
-                      setLastAdded(item.key)
-                    }}
-                  />
-                </Section>
-              </div>
+            <Section
+              title="Items"
+              aside={
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {draft.items.length}/{LINK_TREE_MAX_ITEMS}
+                </span>
+              }
+            >
+              <ItemsEditor
+                items={draft.items}
+                onChange={(items) => set("items", items)}
+                focusKey={lastAdded}
+              />
+              <AddItem
+                domainId={domainId ?? ""}
+                disabled={full}
+                onAdd={(item) => {
+                  set("items", [...draft.items, item])
+                  setLastAdded(item.key)
+                }}
+              />
+            </Section>
+          </div>
 
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={requestClose}>
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  disabled={saving || !draft.name.trim() || !accentValid || !domainId}
-                  onClick={submit}
-                >
-                  {mode === "create" ? "Create link tree" : "Save changes"}
-                </Button>
-              </DialogFooter>
-            </div>
-
-            <aside className="hidden flex-col gap-3 border-l bg-muted/60 p-5 md:flex">
+          <aside className="hidden lg:block">
+            {/* top-6 matches the scroll area's py-6, so the preview never shifts as scrolling starts. */}
+            <div className="sticky top-6 flex flex-col gap-3">
               <span className="text-xs font-medium text-muted-foreground">Preview</span>
               <PhonePreview page={previewPage(draft)} />
-            </aside>
-          </div>
-        </DialogContent>
-      </Dialog>
+            </div>
+          </aside>
+        </div>
+      </div>
 
       <Dialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
         <DialogContent>
@@ -394,7 +401,7 @@ function LinkTreeForm({
               variant="destructive"
               onClick={() => {
                 setConfirmDiscard(false)
-                onOpenChange(false)
+                leave()
               }}
             >
               Discard
@@ -402,7 +409,7 @@ function LinkTreeForm({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </>
+    </div>
   )
 }
 
@@ -797,7 +804,8 @@ function PhonePreview({ page }: { page: LinkTreePage }) {
         title="Link tree preview"
         srcDoc={html}
         sandbox=""
-        className="block h-[560px] w-full"
+        // Fits the visible area under the page header, so the pinned phone is never cut off.
+        className="block h-[min(560px,calc(100vh-15rem))] min-h-80 w-full"
       />
     </div>
   )

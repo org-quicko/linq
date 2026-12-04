@@ -6,13 +6,19 @@ import { AppShell } from "@/components/app-shell"
 import { ConfirmButton, When } from "@/components/common"
 import {
   Collection,
+  forEachId,
   IconButton,
   PageHeader,
+  plural,
   RowCard,
   RowCardTile,
+  SelectionBar,
+  SelectTile,
   ShortLink,
   shortLinkText,
+  useSelection,
 } from "@/components/patterns"
+import { Button } from "@/components/ui/button"
 import { useRun } from "../../lib/hooks"
 import {
   useListLinksQuery,
@@ -50,7 +56,25 @@ function ArchivedLinksTab() {
   const [updateLink] = useUpdateLinkMutation()
   const [purgeLink] = usePurgeLinkMutation()
   const [purgeArchivedLinks] = usePurgeArchivedLinksMutation()
-  const { run } = useRun()
+  const { run, saving } = useRun()
+  const selection = useSelection(rows)
+  const picked = plural(selection.selected.length, "link")
+
+  function restoreSelected() {
+    const ids = selection.selected
+    return run(
+      () => forEachId(ids, (id) => updateLink({ id, body: { status: "active" } }).unwrap()),
+      { success: `Restored ${picked}.`, fallback: "Could not restore those links." },
+    )
+  }
+
+  function purgeSelected() {
+    const ids = selection.selected
+    return run(() => forEachId(ids, (id) => purgeLink(id).unwrap()), {
+      success: `Deleted ${picked} for good.`,
+      fallback: "Could not delete those links.",
+    })
+  }
 
   function restore(link: Link) {
     return run(() => updateLink({ id: link.id, body: { status: "active" } }).unwrap(), {
@@ -94,6 +118,33 @@ function ArchivedLinksTab() {
         }
       />
 
+      {rows.length > 0 ? (
+        <SelectionBar selection={selection}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="cursor-pointer"
+            disabled={saving}
+            onClick={restoreSelected}
+          >
+            <RotateCcw />
+            Restore
+          </Button>
+          <ConfirmButton
+            size="sm"
+            disabled={saving}
+            title={`Delete ${picked} for good?`}
+            description="This destroys each selected link and every visit ever recorded on it. It cannot be undone, and their slugs become free for reuse."
+            confirmLabel="Delete for good"
+            onConfirm={purgeSelected}
+          >
+            <Trash2 />
+            Delete for good
+          </ConfirmButton>
+        </SelectionBar>
+      ) : null}
+
       <Collection
         query={links}
         rows={rows}
@@ -105,13 +156,15 @@ function ArchivedLinksTab() {
           <RowCard
             key={link.id}
             tile={
-              <RowCardTile>
-                {link.type === "tree" ? (
-                  <ListTree className="size-4" />
-                ) : (
-                  <Link2 className="size-4" />
-                )}
-              </RowCardTile>
+              <SelectTile selection={selection} id={link.id} label={shortLinkText(link)}>
+                <RowCardTile>
+                  {link.type === "tree" ? (
+                    <ListTree className="size-4" />
+                  ) : (
+                    <Link2 className="size-4" />
+                  )}
+                </RowCardTile>
+              </SelectTile>
             }
             actions={
               <>

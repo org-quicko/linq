@@ -30,7 +30,7 @@ export function RowCard({
     <div
       onClick={onClick}
       className={cn(
-        "flex items-center gap-4 rounded-lg border bg-card px-5 py-3.5 transition-colors hover:bg-muted",
+        "group/row flex items-center gap-4 rounded-lg border bg-card px-5 py-3.5 transition-colors hover:bg-muted",
         onClick && "cursor-pointer",
         className,
       )}
