@@ -269,6 +269,9 @@ export class LinkService {
    */
   async update(existing: LinkRow, patch: LinkPatch): Promise<Link> {
     if (existing.type === "tree") LinkService.assertNoRedirectFields(patch)
+    if (patch.status === "archived" && existing.status !== "archived") {
+      await this.assertNotListed(existing)
+    }
     const fetched =
       patch.destination !== undefined ? await this.metadata.fetch(patch.destination) : null
     await this.db.transaction().execute(async (tx) => {
@@ -291,8 +294,10 @@ export class LinkService {
    *
    * @param existing - The link, as loaded for the permission check.
    * @returns The archived link.
+   * @throws {HttpError} 409 if an active Link Tree lists it.
    */
   async archive(existing: LinkRow): Promise<Link> {
+    await this.assertNotListed(existing)
     await this.db
       .updateTable("links")
       .set({ status: "archived", updated_at: new Date() })
@@ -465,6 +470,33 @@ export class LinkService {
    * @param links - The links being written.
    * @returns The cache keys to delete.
    */
+  /**
+   * Refuses to archive a Link that an active Link Tree lists as an Item, so a
+   * tree never loses an Item behind its editor's back. An archived tree
+   * doesn't count: nobody can see its page.
+   *
+   * ponytail: no lock against a tree save that adds the Link at the same
+   * moment; lock the Link row in both writes if that race ever matters.
+   *
+   * @param link - The Link about to be archived.
+   * @throws {HttpError} 409 naming the trees that list it.
+   */
+  private async assertNotListed(link: Pick<LinkRow, "id">): Promise<void> {
+    const trees = await this.db
+      .selectFrom("link_tree_items")
+      .innerJoin("links", "links.id", "link_tree_items.tree_id")
+      .select(["links.name", "links.slug"])
+      .distinct()
+      .where("link_tree_items.link_id", "=", link.id)
+      .where("links.status", "=", "active")
+      .execute()
+    if (trees.length === 0) return
+    const names = trees.map((tree) => tree.name ?? tree.slug).join(", ")
+    throw HttpError.conflict(
+      `link is used in ${trees.length === 1 ? "a link tree" : `${trees.length} link trees`} (${names}); remove it from ${trees.length === 1 ? "that tree" : "them"} first`,
+    )
+  }
+
   private async staleKeys(links: Pick<LinkRow, "id" | "domain_id" | "slug">[]): Promise<string[]> {
     const own = links.flatMap((link) => CacheKeyUtil.linkKeys(link.domain_id, link.slug))
     if (links.length === 0) return own

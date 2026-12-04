@@ -289,7 +289,7 @@ describe("the public page", () => {
       slug: "lapsing",
       expires_at: new Date(Date.now() + 60_000).toISOString(),
     })
-    await createTree({
+    const tree = await createTree({
       slug: "filtered",
       items: [
         { link_id: live.id, label: "Live" },
@@ -299,8 +299,11 @@ describe("the public page", () => {
     })
     expect(await (await page("filtered")).text()).toContain(">Doomed<")
 
-    // Archiving an Item's Link must clear the tree's cached page too.
+    // An active tree blocks archiving its Items, so archive the tree, then the
+    // Item, then restore the tree: the restored page must leave the Item out.
+    await h.request(`/api/v1/links/${tree.id}`, { key: admin.key, method: "DELETE" })
     await h.request(`/api/v1/links/${doomed.id}`, { key: admin.key, method: "DELETE" })
+    await h.patch(`/api/v1/links/${tree.id}`, admin.key, { status: "active" })
     const afterArchive = await (await page("filtered")).text()
     expect(afterArchive).toContain(">Live<")
     expect(afterArchive).not.toContain(">Doomed<")
@@ -330,9 +333,25 @@ describe("the public page", () => {
     expect(await (await page("fresh")).text()).not.toContain(">Before<")
   })
 
+  test("a Link listed on an active tree cannot be archived, by DELETE or PATCH", async () => {
+    const link = await h.createLink(editor.key, domain)
+    const tree = await createTree({ name: "Blocker", items: [{ link_id: link.id }] })
+    const del = await h.request(`/api/v1/links/${link.id}`, { key: admin.key, method: "DELETE" })
+    expect(del.status).toBe(409)
+    expect(await del.text()).toContain("Blocker")
+    const patched = await h.patch(`/api/v1/links/${link.id}`, admin.key, { status: "archived" })
+    expect(patched.status).toBe(409)
+
+    // Once the tree is archived, nothing visible lists the Link any more.
+    await h.request(`/api/v1/links/${tree.id}`, { key: admin.key, method: "DELETE" })
+    const after = await h.request(`/api/v1/links/${link.id}`, { key: admin.key, method: "DELETE" })
+    expect(after.status).toBe(200)
+  })
+
   test("purging an Item's Link removes the Item", async () => {
     const link = await h.createLink(editor.key, domain)
     const tree = await createTree({ items: [{ link_id: link.id }] })
+    await h.request(`/api/v1/links/${tree.id}`, { key: admin.key, method: "DELETE" })
     await h.request(`/api/v1/links/${link.id}`, { key: admin.key, method: "DELETE" })
     await h.request(`/api/v1/links/${link.id}/purge`, { key: admin.key, method: "DELETE" })
     const res = await h.request(`/api/v1/link-trees/${tree.id}`, { key: viewer.key })

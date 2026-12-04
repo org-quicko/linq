@@ -65,3 +65,14 @@ with its Items. `LINK_TREE_MAX_ITEMS` (50) bounds that. A redirect-only field
 (`destination`, `rules`, `forward_query_params`, `preset_params`) sent to a tree
 through `/links` is a 400 rather than silently stored. Trees are never listed in
 `/llms.txt` (ADR 0013), since they have no Destination to describe.
+
+## Amendment – 2026-12-04
+
+A Link that an active Link Tree lists as an Item can no longer be archived:
+`DELETE /links/:id` and `PATCH /links/:id` with `status: "archived"` answer
+409, naming the trees. Archiving an Item's Link used to succeed and quietly
+drop the Item from the page, which the tree's editor never chose. An archived
+tree does not block, since nobody can see its page; restoring it later still
+drops any Item whose Link was archived meanwhile, at render time. The check
+takes no lock, so a tree save and an archive of the same Link at the same
+moment can both succeed.
