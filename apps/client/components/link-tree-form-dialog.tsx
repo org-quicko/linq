@@ -14,11 +14,11 @@ import {
 } from "@linq/shared"
 import { skipToken } from "@reduxjs/toolkit/query/react"
 import { cn } from "cn"
-import { GripVertical, Link2, ListTree, Pencil, Plus, X } from "lucide-react"
+import { GripVertical, Link2, Pencil, Plus, X } from "lucide-react"
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Field } from "@/components/common"
 import { ShortLinkField } from "@/components/link-form-dialog"
-import { EmptyState, IconButton, LinkFilter } from "@/components/patterns"
+import { IconButton, LinkFilter } from "@/components/patterns"
 import { TagPicker } from "@/components/tag-picker"
 import { Button } from "@/components/ui/button"
 import {
@@ -228,7 +228,7 @@ function LinkTreeForm({
       <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : requestClose())}>
         <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-[960px]">
           <div className="grid md:grid-cols-[minmax(0,1fr)_360px]">
-            <div className="flex min-w-0 flex-col gap-4 p-5">
+            <div className="flex min-w-0 flex-col gap-5 p-6">
               <DialogHeader>
                 <DialogTitle>
                   {mode === "create" ? "Create link tree" : "Edit link tree"}
@@ -416,9 +416,9 @@ function Section({
   children: ReactNode
 }) {
   return (
-    <section className="flex flex-col gap-3">
+    <section className="flex flex-col gap-4 border-t pt-6 first:border-t-0 first:pt-0">
       <div className="flex items-center justify-between">
-        <h3 className="text-[13px] font-semibold">{title}</h3>
+        <h3 className="text-sm font-semibold">{title}</h3>
         {aside}
       </div>
       {children}
@@ -587,14 +587,7 @@ function ItemsEditor({
   }, [focusKey])
 
   if (items.length === 0) {
-    return (
-      <div className="rounded-lg border border-dashed">
-        <EmptyState
-          icon={ListTree}
-          message="No items yet. Add a short link or paste a URL below."
-        />
-      </div>
-    )
+    return <p className="text-sm text-muted-foreground">No items yet. Add one below.</p>
   }
 
   const move = (from: number, to: number) => {
@@ -736,16 +729,17 @@ function AddItem({
   }
 
   return (
-    <div className="flex flex-col gap-2 sm:flex-row">
+    <div className="flex flex-col gap-2.5 rounded-lg bg-muted/50 p-3">
+      <span className="text-xs font-medium text-muted-foreground">Add an item</span>
       <LinkFilter
         value=""
         name=""
         type="redirect"
         status="active"
         domainId={domainId || undefined}
-        placeholder="Add a short link"
-        className="relative min-w-0 flex-1"
-        fieldClassName="w-full"
+        placeholder="Search your short links"
+        className="relative"
+        fieldClassName="w-full text-sm"
         onSelect={(id, name, link) =>
           onAdd({
             key: crypto.randomUUID(),
@@ -760,7 +754,12 @@ function AddItem({
           })
         }
       />
-      <form onSubmit={addUrl} className="flex min-w-0 flex-1 gap-2">
+      <div aria-hidden className="flex items-center gap-2 text-xs text-muted-foreground">
+        <span className="h-px flex-1 bg-border" />
+        or
+        <span className="h-px flex-1 bg-border" />
+      </div>
+      <form onSubmit={addUrl} className="flex gap-2">
         <label htmlFor={urlId} className="sr-only">
           Or paste a URL
         </label>
@@ -768,10 +767,15 @@ function AddItem({
           id={urlId}
           value={url}
           onChange={(event) => setUrl(event.target.value)}
-          placeholder="or paste a URL"
-          className="h-9 min-w-0"
+          placeholder="Paste a URL to shorten it"
+          className="h-9 min-w-0 bg-background"
         />
-        <Button type="submit" variant="outline" disabled={!url.trim()}>
+        <Button
+          type="submit"
+          variant="outline"
+          className="h-9 cursor-pointer"
+          disabled={!url.trim()}
+        >
           Add
         </Button>
       </form>

@@ -2,6 +2,7 @@
 
 import type { Link, LinkType } from "@linq/shared"
 import { Command as CommandPrimitive } from "cmdk"
+import { cn } from "cn"
 import { Link2, ListTree, X } from "lucide-react"
 import { useRef, useState } from "react"
 import { CommandEmpty, CommandGroup, CommandItem, CommandList } from "@/components/ui/command"
@@ -84,7 +85,10 @@ export function LinkFilter({
           {/* biome-ignore lint/a11y/noStaticElementInteractions: same — the focusable control is the input inside */}
           <div
             ref={anchorRef}
-            className={`flex h-9 cursor-text items-center gap-1.5 rounded-lg border bg-background px-2.5 pr-7 text-[12.5px] focus-within:ring-2 focus-within:ring-ring/50 ${fieldClassName}`}
+            className={cn(
+              "flex h-9 cursor-text items-center gap-1.5 rounded-lg border bg-background px-2.5 pr-7 text-[12.5px] focus-within:ring-2 focus-within:ring-ring/50",
+              fieldClassName,
+            )}
             onClick={() => inputRef.current?.focus()}
           >
             <Icon className="size-[13px] shrink-0 text-muted-foreground" />
