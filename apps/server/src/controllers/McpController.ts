@@ -1,16 +1,18 @@
-import { JSON_RPC_ERROR, MCP_PROTOCOL_VERSIONS } from "@linq/shared"
+import { JSON_RPC_ERROR } from "@linq/shared"
 import type { Context } from "hono"
 import { HttpError, Log, Logger } from "../libs/index.ts"
 import type { McpService } from "../services/index.ts"
-import { JsonRpcUtil } from "../utils/index.ts"
+import { JsonRpcUtil, McpEraUtil } from "../utils/index.ts"
 
 /**
  * HTTP layer for `/api/mcp`: MCP's Streamable HTTP transport, stateless and
- * JSON-only. One JSON-RPC message per POST: a request is answered with its
- * reply, a notification or a client's response is accepted with an empty 202
- * and never acted on. No session id, no event stream. The Origin check,
- * authentication and the per-key rate limit have run before this; `McpService`
- * answers the request itself. See resources/docs/adr/0023.
+ * JSON-only, for both protocol eras. One JSON-RPC message per POST: a request
+ * is answered with its reply, a notification or a client's response is
+ * accepted with an empty 202 and never acted on. No session id, no event
+ * stream. Each request's era is picked from its `_meta` and headers
+ * (`McpEraUtil`), and a modern request must be well formed before it runs.
+ * The Origin check, authentication and the per-key rate limit have run before
+ * this; `McpService` answers the request itself. See resources/docs/adr/0023.
  */
 export class McpController {
   /**
@@ -28,10 +30,6 @@ export class McpController {
    */
   @Log("mcpController.handle")
   handle = async (c: Context) => {
-    const version = c.req.header("mcp-protocol-version")
-    if (version !== undefined && !McpController.speaks(version))
-      return McpController.badRequest(c, `unsupported MCP-Protocol-Version: ${version}`)
-
     let body: unknown
     try {
       body = await c.req.json()
@@ -52,18 +50,32 @@ export class McpController {
       )
     if (message.kind !== "request") return c.body(null, 202)
 
-    // A stateless server has no negotiated revision to fall back on, and linq
-    // speaks none of the revisions a missing header would imply.
-    if (version === undefined && message.request.method !== "initialize")
-      return McpController.badRequest(c, "MCP-Protocol-Version header is required after initialize")
+    const { request } = message
+    const headers = {
+      protocolVersion: c.req.header("mcp-protocol-version"),
+      method: c.req.header("mcp-method"),
+      name: c.req.header("mcp-name"),
+    }
+    const era = McpEraUtil.eraOf(request, headers.protocolVersion)
+    const refused = McpEraUtil.check(request, era, headers)
+    if (refused)
+      return c.json(JsonRpcUtil.error(request.id, refused.code, refused.message, refused.data), 400)
 
-    const reply = await this.mcpService.handle(message.request, {
-      principal: c.var.principal,
-      authorization: c.req.header("authorization"),
-      apiKey: c.req.header("x-api-key"),
-      requestId: McpController.requestId(),
-    })
-    return c.json(reply)
+    const reply = await this.mcpService.handle(
+      request,
+      {
+        principal: c.var.principal,
+        authorization: c.req.header("authorization"),
+        apiKey: c.req.header("x-api-key"),
+        requestId: McpController.requestId(),
+      },
+      era,
+    )
+    // The modern era carries a JSON-RPC error's meaning in the HTTP status too;
+    // the legacy era answers 200 and leaves it to the body.
+    const status =
+      era === "modern" && "error" in reply ? McpEraUtil.httpStatus(reply.error.code) : 200
+    return c.json(reply, status)
   }
 
   /**
@@ -87,10 +99,6 @@ export class McpController {
   /** A transport-level refusal: HTTP 400 carrying a JSON-RPC error with no id. */
   private static badRequest(c: Context, message: string) {
     return c.json(JsonRpcUtil.error(undefined, JSON_RPC_ERROR.invalidRequest, message), 400)
-  }
-
-  private static speaks(version: string): boolean {
-    return (MCP_PROTOCOL_VERSIONS as readonly string[]).includes(version)
   }
 
   /** This request's id, as `requestLogger` bound it, so the dispatched route logs under it too. */

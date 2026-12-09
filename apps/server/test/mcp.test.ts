@@ -2,7 +2,8 @@ import { afterEach, beforeAll, describe, expect, test } from "bun:test"
 import {
   type Claim,
   claimsForPreset,
-  MCP_LATEST_PROTOCOL_VERSION,
+  MCP_LATEST_LEGACY_PROTOCOL_VERSION,
+  MCP_META,
   type McpToolDescriptor,
   PermissionUtil,
 } from "@linq/shared"
@@ -14,7 +15,8 @@ import { ApiKeyService, McpService } from "../src/services/index.ts"
 import { createHarness, type Harness, type TestResponse } from "./helpers/app.ts"
 import { testConfig } from "./helpers/db.ts"
 
-const VERSION = MCP_LATEST_PROTOCOL_VERSION
+/** The legacy-era revision every `rpc` POST names, after `initialize`. */
+const VERSION = MCP_LATEST_LEGACY_PROTOCOL_VERSION
 
 type RpcOptions = { version?: string | null; origin?: string; method?: string }
 
@@ -176,10 +178,18 @@ describe("transport", () => {
 
   test("after initialize, a missing or unsupported version header is a 400", async () => {
     const ping = { jsonrpc: "2.0", id: 1, method: "ping" }
-    expect((await rpc(h, viewer.key, ping, { version: null })).status).toBe(400)
+    const missing = await rpc(h, viewer.key, ping, { version: null })
+    expect(missing.status).toBe(400)
+    expect((await missing.json()).error.code).toBe(-32600)
+    // An unknown revision gets the spec's own error, naming what linq speaks, so a
+    // modern client can pick one or fall back.
     const old = await rpc(h, viewer.key, ping, { version: "2025-03-26" })
     expect(old.status).toBe(400)
-    expect((await old.json()).error).toMatchObject({ code: -32600 })
+    expect((await old.json()).error).toEqual({
+      code: -32022,
+      message: "unsupported protocol version: 2025-03-26",
+      data: { supported: ["2026-07-28", "2025-11-25", "2025-06-18"], requested: "2025-03-26" },
+    })
   })
 
   test("ping, an id of 0, and an unknown method", async () => {
@@ -636,6 +646,7 @@ describe("dispatch through the REST route", () => {
         principal: { keyId, name: "editor", claims, ability: PermissionUtil.defineAbility(claims) },
         authorization: `Bearer ${key}`,
       },
+      "legacy",
     )
     expect(reply).toMatchObject({ result: { isError: true } })
     expect(JSON.stringify(reply)).toContain("unauthorized (401)")
@@ -672,7 +683,7 @@ describe("dispatch through the REST route", () => {
       ),
       "test",
     )
-    const masked = JSON.stringify(await route500.handle(whoami, caller))
+    const masked = JSON.stringify(await route500.handle(whoami, caller, "legacy"))
     expect(masked).toContain("internal (500): internal server error")
     expect(masked).not.toContain("hunter2")
 
@@ -683,12 +694,189 @@ describe("dispatch through the REST route", () => {
       }),
       "test",
     )
-    const reply = await broken.handle(whoami, caller)
+    const reply = await broken.handle(whoami, caller, "legacy")
     expect(reply).toEqual({
       jsonrpc: "2.0",
       id: 1,
       error: { code: -32603, message: "internal error" },
     })
+  })
+})
+
+describe("modern era (2026-07-28)", () => {
+  const MODERN = "2026-07-28"
+
+  type ModernOptions = {
+    /** Merged over the correct headers; `undefined` drops one. */
+    headers?: Record<string, string | undefined>
+    /** Merged over a well-formed `_meta`; `null` sends none. */
+    meta?: Record<string, unknown> | null
+  }
+
+  /** A modern request: no initialize, version and capabilities in `_meta`, the routing headers set. */
+  function modern(
+    key: string,
+    method: string,
+    params: Record<string, unknown> = {},
+    { headers = {}, meta = {} }: ModernOptions = {},
+  ) {
+    const fullMeta =
+      meta === null
+        ? undefined
+        : {
+            [MCP_META.protocolVersion]: MODERN,
+            [MCP_META.clientCapabilities]: {},
+            [MCP_META.clientInfo]: { name: "test", version: "1" },
+            ...meta,
+          }
+    const all: Record<string, string | undefined> = {
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": MODERN,
+      "mcp-method": method,
+      ...(method === "tools/call" ? { "mcp-name": String(params.name) } : {}),
+      ...headers,
+    }
+    return h.request("/api/mcp", {
+      key,
+      method: "POST",
+      headers: Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)) as Record<
+        string,
+        string
+      >,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method,
+        params: fullMeta ? { ...params, _meta: fullMeta } : params,
+      }),
+    })
+  }
+
+  test("server/discover answers without a handshake, naming both eras", async () => {
+    const res = await modern(viewer.key, "server/discover")
+    expect(res.status).toBe(200)
+    expect(res.headers.get("mcp-session-id")).toBeNull()
+    const { result } = await res.json()
+    expect(result).toMatchObject({
+      resultType: "complete",
+      supportedVersions: ["2026-07-28", "2025-11-25", "2025-06-18"],
+      capabilities: { tools: { listChanged: false } },
+      cacheScope: "public",
+      _meta: { [MCP_META.serverInfo]: { name: "linq" } },
+    })
+    expect(result.ttlMs).toBeGreaterThan(0)
+    expect(result.instructions).toContain("whoami")
+  })
+
+  test("tools/list is the key's own list, never to be shared across keys", async () => {
+    const { result } = await (await modern(viewer.key, "tools/list")).json()
+    expect(result).toMatchObject({ resultType: "complete", cacheScope: "private" })
+    expect(result.ttlMs).toBeGreaterThan(0)
+    expect(result.tools.map((tool: McpToolDescriptor) => tool.name).sort()).toEqual(
+      [...READ_TOOLS].sort(),
+    )
+  })
+
+  test("tools/call runs through the route and marks the result complete", async () => {
+    const { result } = await (
+      await modern(editor.key, "tools/call", {
+        name: "create_link",
+        arguments: { domain_id: domain, destination: "https://example.com/modern" },
+      })
+    ).json()
+    expect(result).toMatchObject({
+      resultType: "complete",
+      structuredContent: { destination: "https://example.com/modern" },
+      _meta: { [MCP_META.serverInfo]: { name: "linq" } },
+    })
+
+    const refused = await (
+      await modern(viewer.key, "tools/call", {
+        name: "create_link",
+        arguments: { domain_id: domain, destination: "https://example.com/no" },
+      })
+    ).json()
+    expect(refused.result).toMatchObject({ resultType: "complete", isError: true })
+  })
+
+  test("an Mcp-Name that is not plain ASCII may be base64-encoded", async () => {
+    const res = await modern(
+      viewer.key,
+      "tools/call",
+      { name: "whoami", arguments: {} },
+      { headers: { "mcp-name": `=?base64?${btoa("whoami")}?=` } },
+    )
+    expect(res.status).toBe(200)
+    expect((await res.json()).result.structuredContent.id).toBe(viewer.keyId)
+  })
+
+  test("a malformed modern request is refused 400 with the spec's code, before anything runs", async () => {
+    const before = await linkCount(h)
+    const create = {
+      name: "create_link",
+      arguments: { domain_id: domain, destination: "https://example.com/refused" },
+    }
+    const cases: [string, Record<string, unknown>, ModernOptions, number][] = [
+      ["tools/list", {}, { meta: { [MCP_META.clientCapabilities]: undefined } }, -32602],
+      ["tools/list", {}, { meta: null }, -32602],
+      ["tools/list", {}, { meta: { [MCP_META.protocolVersion]: "2025-11-25" } }, -32022],
+      ["tools/list", {}, { meta: { [MCP_META.protocolVersion]: "2099-01-01" } }, -32022],
+      ["tools/list", {}, { headers: { "mcp-protocol-version": "2025-11-25" } }, -32020],
+      ["tools/list", {}, { headers: { "mcp-method": undefined } }, -32020],
+      ["tools/list", {}, { headers: { "mcp-method": "tools/call" } }, -32020],
+      ["tools/call", create, { headers: { "mcp-name": undefined } }, -32020],
+      ["tools/call", create, { headers: { "mcp-name": "whoami" } }, -32020],
+    ]
+    for (const [method, params, options, code] of cases) {
+      const res = await modern(editor.key, method, params, options)
+      expect(res.status).toBe(400)
+      const body = await res.json()
+      expect(body).toMatchObject({ id: 1, error: { code } })
+      if (code === -32022)
+        expect(body.error.data.supported).toEqual(["2026-07-28", "2025-11-25", "2025-06-18"])
+    }
+    expect(await linkCount(h)).toBe(before)
+  })
+
+  test("legacy methods are gone, and errors carry an HTTP status", async () => {
+    const ping = await modern(viewer.key, "ping")
+    expect(ping.status).toBe(404)
+    expect((await ping.json()).error.code).toBe(-32601)
+
+    const unknown = await modern(viewer.key, "tools/call", { name: "purge_link", arguments: {} })
+    expect(unknown.status).toBe(400)
+    expect((await unknown.json()).error.code).toBe(-32602)
+  })
+
+  test("both eras are served side by side on one endpoint and one key", async () => {
+    const legacyInit = await rpc(
+      h,
+      viewer.key,
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: VERSION,
+          capabilities: {},
+          clientInfo: { name: "t", version: "1" },
+        },
+      },
+      { version: null },
+    )
+    const legacy = (await legacyInit.json()).result
+    expect(legacy.protocolVersion).toBe(VERSION)
+    expect(legacy.resultType).toBeUndefined()
+
+    const legacyList = await (
+      await rpc(h, viewer.key, { jsonrpc: "2.0", id: 2, method: "tools/list" })
+    ).json()
+    expect(legacyList.result.resultType).toBeUndefined()
+    expect(legacyList.result.cacheScope).toBeUndefined()
+
+    expect((await (await modern(viewer.key, "tools/list")).json()).result.resultType).toBe(
+      "complete",
+    )
   })
 })
 

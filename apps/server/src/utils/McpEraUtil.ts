@@ -1,0 +1,157 @@
+import {
+  JSON_RPC_ERROR,
+  type JsonRpcError,
+  type JsonRpcRequest,
+  MCP_LEGACY_PROTOCOL_VERSIONS,
+  MCP_META,
+  MCP_MODERN_PROTOCOL_VERSIONS,
+  MCP_PROTOCOL_VERSIONS,
+  type McpEra,
+  type McpRequestHeaders,
+} from "@linq/shared"
+
+/**
+ * The rules that pick an MCP request's era and admit it to that era, from plain
+ * values, so the transport and the tests read the same ones. linq is dual-era
+ * (resources/docs/adr/0023): `initialize`, or a request without modern `_meta`,
+ * is legacy; a request carrying modern `_meta` or a modern
+ * `MCP-Protocol-Version` header is modern, and must then be well formed.
+ */
+export class McpEraUtil {
+  /**
+   * The era a request is served in. `initialize` always opens the legacy era;
+   * otherwise modern `_meta`, or a modern version header, selects the modern one.
+   *
+   * @param request - A JSON-RPC request.
+   * @param headerVersion - The `MCP-Protocol-Version` header, if sent.
+   * @returns The era.
+   */
+  static eraOf(request: JsonRpcRequest, headerVersion: string | undefined): McpEra {
+    if (request.method === "initialize") return "legacy"
+    if (McpEraUtil.meta(request)?.[MCP_META.protocolVersion] !== undefined) return "modern"
+    return headerVersion !== undefined && McpEraUtil.isModern(headerVersion) ? "modern" : "legacy"
+  }
+
+  /**
+   * Whether a request may proceed in its era.
+   *
+   * Legacy: after `initialize`, a supported `MCP-Protocol-Version` header.
+   * Modern, in this order: `_meta` carries `protocolVersion` and
+   * `clientCapabilities` (else `-32602`); the revision is a modern one linq
+   * speaks (else `-32022`); `MCP-Protocol-Version`, `Mcp-Method` and, on
+   * `tools/call`, `Mcp-Name` match the body (else `-32020`). All are HTTP 400.
+   *
+   * @param request - A JSON-RPC request.
+   * @param era - Its era, from `eraOf`.
+   * @param headers - The POST's MCP headers.
+   * @returns `null` to proceed, or the error to refuse it with.
+   */
+  static check(
+    request: JsonRpcRequest,
+    era: McpEra,
+    headers: McpRequestHeaders,
+  ): JsonRpcError | null {
+    return era === "modern"
+      ? McpEraUtil.checkModern(request, headers)
+      : McpEraUtil.checkLegacy(request, headers)
+  }
+
+  /**
+   * The HTTP status a modern-era JSON-RPC error is sent with. (A legacy-era
+   * reply is always 200: errors live in the body.)
+   *
+   * @param code - A JSON-RPC error code.
+   * @returns The status.
+   */
+  static httpStatus(code: number): 400 | 404 | 500 {
+    if (code === JSON_RPC_ERROR.methodNotFound) return 404
+    if (code === JSON_RPC_ERROR.internalError) return 500
+    return 400
+  }
+
+  /**
+   * An `Mcp-Name` value as sent: plain, or `=?base64?…?=` for one that is not
+   * plain ASCII.
+   *
+   * @param value - The header value.
+   * @returns The decoded name.
+   */
+  static decodeHeaderValue(value: string): string {
+    const encoded = /^=\?base64\?(.*)\?=$/.exec(value)
+    return encoded ? Buffer.from(encoded[1] ?? "", "base64").toString("utf8") : value
+  }
+
+  private static checkLegacy(
+    request: JsonRpcRequest,
+    headers: McpRequestHeaders,
+  ): JsonRpcError | null {
+    if (request.method === "initialize") return null
+    // Stateless, linq has no negotiated revision to fall back on, and the one a
+    // missing header implies (2025-03-26) is one it does not speak.
+    if (headers.protocolVersion === undefined)
+      return {
+        code: JSON_RPC_ERROR.invalidRequest,
+        message: "MCP-Protocol-Version header is required after initialize",
+      }
+    if (!(MCP_LEGACY_PROTOCOL_VERSIONS as readonly string[]).includes(headers.protocolVersion))
+      return McpEraUtil.unsupported(headers.protocolVersion)
+    return null
+  }
+
+  private static checkModern(
+    request: JsonRpcRequest,
+    headers: McpRequestHeaders,
+  ): JsonRpcError | null {
+    const meta = McpEraUtil.meta(request)
+    const version = meta?.[MCP_META.protocolVersion]
+    if (typeof version !== "string" || !McpEraUtil.isObject(meta?.[MCP_META.clientCapabilities]))
+      return {
+        code: JSON_RPC_ERROR.invalidParams,
+        message: `a request without initialize must carry _meta "${MCP_META.protocolVersion}" and "${MCP_META.clientCapabilities}"`,
+      }
+    if (!McpEraUtil.isModern(version)) return McpEraUtil.unsupported(version)
+
+    if (headers.protocolVersion !== version)
+      return McpEraUtil.mismatch("MCP-Protocol-Version", `_meta "${MCP_META.protocolVersion}"`)
+    if (headers.method !== request.method) return McpEraUtil.mismatch("Mcp-Method", "method")
+    const name = McpEraUtil.isObject(request.params) ? request.params.name : undefined
+    if (
+      request.method === "tools/call" &&
+      typeof name === "string" &&
+      (headers.name === undefined || McpEraUtil.decodeHeaderValue(headers.name) !== name)
+    )
+      return McpEraUtil.mismatch("Mcp-Name", "params.name")
+    return null
+  }
+
+  /** `-32022`, naming every revision linq speaks, so a client can pick one or fall back. */
+  private static unsupported(requested: string): JsonRpcError {
+    return {
+      code: JSON_RPC_ERROR.unsupportedProtocolVersion,
+      message: `unsupported protocol version: ${requested}`,
+      data: { supported: [...MCP_PROTOCOL_VERSIONS], requested },
+    }
+  }
+
+  private static mismatch(header: string, field: string): JsonRpcError {
+    return {
+      code: JSON_RPC_ERROR.headerMismatch,
+      message: `the ${header} header is missing or does not match ${field}`,
+    }
+  }
+
+  private static meta(request: JsonRpcRequest): Record<string, unknown> | undefined {
+    const params = request.params
+    return McpEraUtil.isObject(params) && McpEraUtil.isObject(params._meta)
+      ? params._meta
+      : undefined
+  }
+
+  private static isModern(version: string): boolean {
+    return (MCP_MODERN_PROTOCOL_VERSIONS as readonly string[]).includes(version)
+  }
+
+  private static isObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+  }
+}

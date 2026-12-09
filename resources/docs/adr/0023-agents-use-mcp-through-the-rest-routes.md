@@ -32,15 +32,39 @@ and settled it the way this ADR does.
 
 ## Decision
 
-**`POST /api/mcp`, stateless Streamable HTTP, hand-written.** `initialize`,
-`ping`, `tools/list` and `tools/call`, one JSON-RPC message per POST, JSON
-responses only. No `Mcp-Session-Id`, no event stream, no server-initiated
-messages; `GET` and `DELETE` answer 405. Revisions `2025-11-25` and
-`2025-06-18` are offered: identical for this subset, and neither allows
-batches, which are refused before any element runs. After `initialize`, the
-`MCP-Protocol-Version` header is required: a stateless server has no
-negotiated revision to fall back on. A notification or a client's response is
+**`POST /api/mcp`, stateless Streamable HTTP, hand-written.** One JSON-RPC
+message per POST, JSON responses only. No `Mcp-Session-Id`, no event stream,
+no server-initiated messages; `GET` and `DELETE` answer 405; batches are
+refused before any element runs. A notification or a client's response is
 accepted with an empty 202 and never acted on.
+
+**Both protocol eras, on one endpoint.** MCP `2026-07-28` (the *modern* era)
+drops the `initialize` handshake: each request carries its revision and
+client capabilities in `_meta`, and a client may ask `server/discover` first.
+`2025-11-25` and `2025-06-18` (the *legacy* era) open with `initialize`.
+Streamable HTTP is current in both; "legacy" names the protocol era, not the
+transport. linq is dual-era, as the spec's compatibility rules describe:
+
+- An `initialize` request, or one without modern `_meta`, is served the
+  legacy way: `initialize`, `ping`, `tools/list`, `tools/call`; after
+  `initialize` the `MCP-Protocol-Version` header is required, since a
+  stateless server has no negotiated revision to fall back on.
+- A request with modern `_meta`, or a `2026-07-28` version header, is
+  served the modern way: `server/discover`, `tools/list`, `tools/call`. It
+  must carry `_meta` `protocolVersion` and `clientCapabilities` (else
+  `-32602`), name a modern revision (else `-32022`, listing every revision
+  linq speaks), and send `MCP-Protocol-Version`, `Mcp-Method` and, on
+  `tools/call`, `Mcp-Name` matching the body (else `-32020`), all HTTP 400.
+  Every result carries `resultType: "complete"` and the server's identity in
+  `_meta`; `tools/list` is `cacheScope: "private"` because it follows the
+  key's claims. Errors carry an HTTP status (404 for an unknown method).
+
+Supporting only the modern era would cut off every client still on the
+handshake, and the spec gives a legacy client no way forward; supporting only
+the legacy era makes modern clients fall back and label the server legacy.
+linq's design was already the modern one (stateless, no sessions, 405 on
+GET), so serving both costs one era check per request
+(`utils/McpEraUtil.ts`).
 
 **Every tool is a REST route.** `McpToolRunner` turns a tool call into a
 request to `/api/v1/...` on the same Hono app, carrying only the caller's own

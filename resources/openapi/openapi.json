@@ -1125,18 +1125,38 @@
         ],
         "operationId": "mcp",
         "summary": "Model Context Protocol endpoint for AI agents",
-        "description": "Streamable HTTP, stateless: one JSON-RPC 2.0 message per POST (`initialize`, `ping`, `tools/list`, `tools/call`), answered as JSON; a notification is answered 202 with no body. Batches are refused. After `initialize`, the `MCP-Protocol-Version` header (`2025-11-25` or `2025-06-18`) is required. Each tool dispatches to the matching `/api/v1` route with the caller's key, so the same claims, validation and rate limit apply. A request carrying an `Origin` not listed in `LINQ_MCP_ALLOWED_ORIGINS` is refused 403. GET and DELETE answer 405. See https://modelcontextprotocol.io/specification/2025-11-25 and resources/docs/adr/0023.",
+        "description": "Streamable HTTP, stateless, for both MCP protocol eras: one JSON-RPC 2.0 message per POST, answered as JSON; a notification is answered 202 with no body; batches are refused. Modern era (2026-07-28): no handshake; `server/discover`, `tools/list`, `tools/call`; each request carries `_meta` `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` plus matching `MCP-Protocol-Version`, `Mcp-Method` and (on tools/call) `Mcp-Name` headers, else 400 with -32602, -32022 or -32020; results carry `resultType`. Legacy era (2025-11-25, 2025-06-18): `initialize`, then `ping`, `tools/list`, `tools/call` with the `MCP-Protocol-Version` header. Each tool dispatches to the matching `/api/v1` route with the caller's key, so the same claims, validation and rate limit apply. A request carrying an `Origin` not listed in `LINQ_MCP_ALLOWED_ORIGINS` is refused 403. GET and DELETE answer 405. See https://modelcontextprotocol.io/specification/2026-07-28 and resources/docs/adr/0023.",
         "parameters": [
           {
             "name": "MCP-Protocol-Version",
             "in": "header",
             "required": false,
+            "description": "Required on every request except a legacy `initialize`; in the modern era it must match `_meta` `io.modelcontextprotocol/protocolVersion`.",
             "schema": {
               "type": "string",
               "enum": [
+                "2026-07-28",
                 "2025-11-25",
                 "2025-06-18"
               ]
+            }
+          },
+          {
+            "name": "Mcp-Method",
+            "in": "header",
+            "required": false,
+            "description": "Modern era: the JSON-RPC method, matching the body.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Mcp-Name",
+            "in": "header",
+            "required": false,
+            "description": "Modern era, on tools/call: the tool name, matching `params.name`; `=?base64?…?=` when not plain ASCII.",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -1190,7 +1210,7 @@
             "description": "A notification or client response, accepted. No body."
           },
           "400": {
-            "description": "Not JSON, a batch, an invalid message, or a missing or unsupported MCP-Protocol-Version. The body is a JSON-RPC error with no id.",
+            "description": "Not JSON, a batch, an invalid message, a missing or mismatched MCP header (-32020), missing modern `_meta` (-32602), or an unsupported revision (-32022, `data.supported` lists the revisions linq speaks). Also a modern-era -32602 such as an unknown tool. The body is a JSON-RPC error.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1204,6 +1224,16 @@
           },
           "403": {
             "description": "The request's Origin is not allowed."
+          },
+          "404": {
+            "description": "Modern era only: the JSON-RPC method does not exist (-32601).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
           },
           "413": {
             "description": "The body exceeds 1 MB."

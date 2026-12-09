@@ -1,6 +1,26 @@
 import type { z } from "zod"
 import type { Claim, Principal } from "./PermissionType.ts"
 
+/**
+ * Which MCP protocol era a request is served in: `modern` (2026-07-28 on:
+ * stateless, revision and capabilities in each request's `_meta`) or `legacy`
+ * (2025-11-25 and before: opened with `initialize`).
+ */
+export type McpEra = "modern" | "legacy"
+
+/** The MCP headers of one POST, as sent: the modern era checks them against the body. */
+export type McpRequestHeaders = {
+  /** `MCP-Protocol-Version`. */
+  protocolVersion?: string
+  /** `Mcp-Method`. */
+  method?: string
+  /** `Mcp-Name`, possibly `=?base64?…?=`-encoded. */
+  name?: string
+}
+
+/** A JSON-RPC error a request is refused with before any method runs. */
+export type JsonRpcError = { code: number; message: string; data?: unknown }
+
 /** A JSON-RPC request id. MCP forbids `null`; `0` is a valid id. */
 export type JsonRpcId = string | number
 

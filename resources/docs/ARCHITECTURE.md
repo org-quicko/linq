@@ -93,8 +93,10 @@ handler runs
 `POST /api/mcp` is a Model Context Protocol server for AI agents
 (`resources/docs/adr/0023`): stateless Streamable HTTP, one JSON-RPC message
 per POST, no session and no event stream, written by hand rather than with the
-SDK. `McpController` handles the transport, `McpService` answers `initialize`,
-`ping`, `tools/list` and `tools/call`, and the tools themselves are a catalog
+SDK, and dual-era: a request with modern `_meta` is served as MCP `2026-07-28`
+(no handshake, `server/discover`), one opened with `initialize` as
+`2025-11-25`/`2025-06-18` (`utils/McpEraUtil.ts` decides). `McpController`
+handles the transport, `McpService` answers each era's methods, and the tools themselves are a catalog
 (`mcp/tools/`), each a name, a description written for a model, a strict input
 schema, the claim it needs and the REST request it maps to.
 

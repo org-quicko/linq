@@ -2,9 +2,12 @@ import {
   JSON_RPC_ERROR,
   type JsonRpcReply,
   type JsonRpcRequest,
-  MCP_LATEST_PROTOCOL_VERSION,
+  MCP_LATEST_LEGACY_PROTOCOL_VERSION,
+  MCP_LEGACY_PROTOCOL_VERSIONS,
+  MCP_META,
   MCP_PROTOCOL_VERSIONS,
   type McpCaller,
+  type McpEra,
   type McpToolResult,
 } from "@linq/shared"
 import { z } from "zod"
@@ -14,10 +17,17 @@ import { McpToolCatalog, type McpToolRunner } from "../mcp/index.ts"
 import { JsonRpcUtil } from "../utils/index.ts"
 
 /**
- * Answers one MCP request: `initialize`, `ping`, `tools/list` and
- * `tools/call`. Stateless: every message carries the caller's key, and the
- * tool set never changes while the process runs, so nothing is kept between
- * two messages. A tool call is dispatched to its REST route by the
+ * Answers one MCP request, in the era the transport admitted it to
+ * (resources/docs/adr/0023):
+ *
+ * - **modern** (2026-07-28): `server/discover`, `tools/list`, `tools/call`;
+ *   every result carries `resultType` and the server's identity in `_meta`.
+ * - **legacy** (2025-11-25, 2025-06-18): `initialize`, `ping`, `tools/list`,
+ *   `tools/call`.
+ *
+ * Stateless in both: every message carries the caller's key, and the tool set
+ * never changes while the process runs, so nothing is kept between two
+ * messages. A tool call is dispatched to its REST route by the
  * `McpToolRunner`; this class only decides whether it may be, and with what
  * arguments. Never touches Hono's `Context`.
  */
@@ -27,7 +37,7 @@ export class McpService {
   /**
    * @param catalog - The tools on offer.
    * @param runner - Dispatches a tool call to its REST route.
-   * @param version - linq's version, reported as `serverInfo.version`.
+   * @param version - linq's version, reported as the server's version.
    */
   constructor(
     private readonly catalog: McpToolCatalog,
@@ -42,43 +52,75 @@ export class McpService {
    * here and answered as a generic `-32603`; a failing route is already a tool
    * result by the time it gets here.
    *
-   * @param request - A validated JSON-RPC request.
+   * @param request - A JSON-RPC request the transport admitted.
    * @param caller - The authenticated key and its credential.
+   * @param era - The era the request is served in.
    * @returns The JSON-RPC reply.
    */
   @Log("mcp.request", {
-    in: (request: JsonRpcRequest) => ({
+    in: (request: JsonRpcRequest, _caller: McpCaller, era: McpEra) => ({
+      era,
       method: request.method,
       tool: request.method === "tools/call" ? McpService.toolNameOf(request.params) : undefined,
     }),
   })
-  async handle(request: JsonRpcRequest, caller: McpCaller): Promise<JsonRpcReply> {
+  async handle(request: JsonRpcRequest, caller: McpCaller, era: McpEra): Promise<JsonRpcReply> {
     try {
-      switch (request.method) {
-        case "initialize":
-          return this.initialize(request)
-        case "ping":
-          return JsonRpcUtil.result(request.id, {})
-        case "tools/list":
-          return JsonRpcUtil.result(request.id, {
-            tools: this.catalog.listFor(caller.principal.ability),
-          })
-        case "tools/call":
-          return await this.callTool(request, caller)
-        default:
-          return JsonRpcUtil.error(
-            request.id,
-            JSON_RPC_ERROR.methodNotFound,
-            `method not found: ${request.method}`,
-          )
-      }
+      return era === "modern"
+        ? this.complete(await this.modern(request, caller))
+        : await this.legacy(request, caller)
     } catch (err) {
       Logger.forRequest().error({ err }, "mcp request failed")
       return JsonRpcUtil.error(request.id, JSON_RPC_ERROR.internalError, "internal error")
     }
   }
 
-  /** Negotiates the revision: the client's when linq speaks it, else linq's latest. */
+  /** 2026-07-28: no handshake, no `ping`; the client may ask what the server is first. */
+  private async modern(request: JsonRpcRequest, caller: McpCaller): Promise<JsonRpcReply> {
+    switch (request.method) {
+      case "server/discover":
+        return JsonRpcUtil.result(request.id, {
+          supportedVersions: [...MCP_PROTOCOL_VERSIONS],
+          capabilities: McpService.CAPABILITIES,
+          instructions: McpService.INSTRUCTIONS,
+          // Nothing in it depends on the key that asked.
+          ttlMs: McpService.DISCOVER_TTL_MS,
+          cacheScope: "public",
+        })
+      case "tools/list":
+        return JsonRpcUtil.result(request.id, {
+          tools: this.catalog.listFor(caller.principal.ability),
+          // The list follows the key's claims, so it must never be shared
+          // across keys; a short TTL lets a claims change show up soon.
+          ttlMs: McpService.TOOLS_TTL_MS,
+          cacheScope: "private",
+        })
+      case "tools/call":
+        return this.callTool(request, caller)
+      default:
+        return McpService.methodNotFound(request)
+    }
+  }
+
+  /** 2025-11-25 and 2025-06-18: opened with `initialize`. */
+  private async legacy(request: JsonRpcRequest, caller: McpCaller): Promise<JsonRpcReply> {
+    switch (request.method) {
+      case "initialize":
+        return this.initialize(request)
+      case "ping":
+        return JsonRpcUtil.result(request.id, {})
+      case "tools/list":
+        return JsonRpcUtil.result(request.id, {
+          tools: this.catalog.listFor(caller.principal.ability),
+        })
+      case "tools/call":
+        return this.callTool(request, caller)
+      default:
+        return McpService.methodNotFound(request)
+    }
+  }
+
+  /** Negotiates a legacy revision: the client's when linq speaks it, else the newest legacy one. */
   private initialize(request: JsonRpcRequest): JsonRpcReply {
     const params = McpService.INITIALIZE_PARAMS.safeParse(request.params)
     if (!params.success)
@@ -90,11 +132,11 @@ export class McpService {
       )
     const requested = params.data.protocolVersion
     return JsonRpcUtil.result(request.id, {
-      protocolVersion: (MCP_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
+      protocolVersion: (MCP_LEGACY_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
         ? requested
-        : MCP_LATEST_PROTOCOL_VERSION,
-      capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: "linq", title: "linq", version: this.version },
+        : MCP_LATEST_LEGACY_PROTOCOL_VERSION,
+      capabilities: McpService.CAPABILITIES,
+      serverInfo: this.serverInfo(),
       instructions: McpService.INSTRUCTIONS,
     })
   }
@@ -139,6 +181,23 @@ export class McpService {
     return JsonRpcUtil.result(request.id, await this.runner.run(tool.request(args.data), caller))
   }
 
+  /**
+   * A modern result: `resultType` (required; linq never asks the client for
+   * input mid-request, so always `complete`) and the server's identity in
+   * `_meta`. An error passes through untouched.
+   */
+  private complete(reply: JsonRpcReply): JsonRpcReply {
+    if (!("result" in reply)) return reply
+    return {
+      ...reply,
+      result: {
+        resultType: "complete",
+        ...(reply.result as Record<string, unknown>),
+        _meta: { [MCP_META.serverInfo]: this.serverInfo() },
+      },
+    }
+  }
+
   /** An MCP-side refusal, worded exactly like a route's. */
   private refusal(error: HttpError): McpToolResult {
     return this.routeResponseToMcpToolResultConverter.convertFrom({
@@ -148,11 +207,30 @@ export class McpService {
     })
   }
 
+  private serverInfo() {
+    return { name: "linq", title: "linq", version: this.version }
+  }
+
+  private static methodNotFound(request: JsonRpcRequest): JsonRpcReply {
+    return JsonRpcUtil.error(
+      request.id,
+      JSON_RPC_ERROR.methodNotFound,
+      `method not found: ${request.method}`,
+    )
+  }
+
   /** The tool name of a `tools/call`, for the debug log only. */
   private static toolNameOf(params: unknown): string | undefined {
     const parsed = McpService.CALL_PARAMS.safeParse(params)
     return parsed.success ? parsed.data.name : undefined
   }
+
+  /** Tools only, and the list never changes while the process runs. */
+  private static readonly CAPABILITIES = { tools: { listChanged: false } }
+
+  private static readonly DISCOVER_TTL_MS = 300_000
+
+  private static readonly TOOLS_TTL_MS = 60_000
 
   private static readonly INITIALIZE_PARAMS = z.looseObject({
     protocolVersion: z.string(),

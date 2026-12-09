@@ -113,6 +113,11 @@ MCP shares the key's [`LINQ_API_RATE_LIMIT_PER_MINUTE`](/configuration) budget w
 
 ## Protocol details
 
-linq implements `initialize`, `ping`, `tools/list` and `tools/call` for MCP revisions `2025-11-25` and `2025-06-18`. It has no resources or prompts and never sends requests of its own.
+linq speaks both MCP protocol eras on the same endpoint, so any current client connects without configuration:
 
-The endpoint is **stateless**: no `Mcp-Session-Id`, no event stream. `GET` and `DELETE` return `405`. Send one JSON-RPC message per `POST`; batches are refused. A notification gets `202` with no body. After `initialize`, every request must carry the `MCP-Protocol-Version` header, as MCP clients do. A request without a key returns `401` with a `WWW-Authenticate: Bearer` challenge.
+- **Modern** (`2026-07-28`): no handshake. `server/discover`, `tools/list` and `tools/call`, each request carrying its revision and capabilities in `_meta` and the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers.
+- **Legacy** (`2025-11-25`, `2025-06-18`): `initialize`, then `ping`, `tools/list` and `tools/call`, each request after `initialize` carrying the `MCP-Protocol-Version` header.
+
+A client that opens with `initialize` gets the legacy era; one that sends modern `_meta` gets the modern era. In the MCP Inspector, the connection's **Era** shows which one was negotiated. Both use Streamable HTTP; "legacy" refers to the protocol revision, not the transport. linq has no resources or prompts and never sends requests of its own.
+
+The endpoint is **stateless** in both eras: no `Mcp-Session-Id`, no event stream. `GET` and `DELETE` return `405`. Send one JSON-RPC message per `POST`; batches are refused. A notification gets `202` with no body. An unsupported revision is refused with error `-32022`, listing the revisions linq supports. A request without a key returns `401` with a `WWW-Authenticate: Bearer` challenge.
