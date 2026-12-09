@@ -61,6 +61,10 @@
     {
       "name": "Redirect",
       "description": "What the public actually hits."
+    },
+    {
+      "name": "MCP",
+      "description": "The Model Context Protocol endpoint for AI agents."
     }
   ],
   "paths": {
@@ -1110,6 +1114,102 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/mcp": {
+      "post": {
+        "tags": [
+          "MCP"
+        ],
+        "operationId": "mcp",
+        "summary": "Model Context Protocol endpoint for AI agents",
+        "description": "Streamable HTTP, stateless: one JSON-RPC 2.0 message per POST (`initialize`, `ping`, `tools/list`, `tools/call`), answered as JSON; a notification is answered 202 with no body. Batches are refused. After `initialize`, the `MCP-Protocol-Version` header (`2025-11-25` or `2025-06-18`) is required. Each tool dispatches to the matching `/api/v1` route with the caller's key, so the same claims, validation and rate limit apply. A request carrying an `Origin` not listed in `LINQ_MCP_ALLOWED_ORIGINS` is refused 403. GET and DELETE answer 405. See https://modelcontextprotocol.io/specification/2025-11-25 and resources/docs/adr/0023.",
+        "parameters": [
+          {
+            "name": "MCP-Protocol-Version",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "2025-11-25",
+                "2025-06-18"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "One JSON-RPC 2.0 message.",
+                "required": [
+                  "jsonrpc"
+                ],
+                "properties": {
+                  "jsonrpc": {
+                    "const": "2.0"
+                  },
+                  "id": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      }
+                    ]
+                  },
+                  "method": {
+                    "type": "string"
+                  },
+                  "params": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The JSON-RPC reply.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "A notification or client response, accepted. No body."
+          },
+          "400": {
+            "description": "Not JSON, a batch, an invalid message, or a missing or unsupported MCP-Protocol-Version. The body is a JSON-RPC error with no id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or expired key. Carries `WWW-Authenticate: Bearer realm=\"linq\"`."
+          },
+          "403": {
+            "description": "The request's Origin is not allowed."
+          },
+          "413": {
+            "description": "The body exceeds 1 MB."
+          },
+          "429": {
+            "description": "The key's rate limit is spent."
           }
         }
       }

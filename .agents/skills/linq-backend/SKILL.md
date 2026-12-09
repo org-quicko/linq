@@ -112,6 +112,20 @@ Only `principal` rides on the request context (`c.var.principal`, typed in
    mount the route under `/api/v1`; export it from `routes/index.ts` and the
    controller from `controllers/index.ts`.
 7. Database changes use the `linq-db-migration` workflow.
+8. Decide whether agents should reach the endpoint over MCP
+   (`resources/docs/adr/0023`). If so, add or update its tool in
+   `mcp/tools/<Area>Tools.ts`: a strict, JSON-native zod input (UUID path
+   ids via `McpToolSchema.id`, arrays rather than comma lists), the one claim
+   the route checks as `requires`, and a `request` mapping to the route. The
+   tool never calls a service or `authorize` itself; the route does. Cover it
+   in `test/mcp.test.ts`. Irreversible operations, key management and domain
+   writes stay out.
+
+## One `McpService`, per-request nothing
+
+The MCP protocol layer follows the same rule: `createApp` builds one
+`McpToolCatalog`, one `McpToolRunner` over the app's own `fetch`, and one
+`McpService`. Nothing MCP-related is constructed per request.
 
 ## Naming
 

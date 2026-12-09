@@ -56,17 +56,19 @@ as one either.
 
 ## Auth: the key is the principal
 
-There are no user accounts. An API key (`apiKeys` table) carries its own name
-and role directly, so authenticating is one indexed lookup and no join
+There are no user accounts. An API key (`api_keys` table) carries its own name
+and claims directly, so authenticating is one indexed lookup and no join
 (`resources/docs/adr/0011`). `authenticate` (`middleware/authenticate.ts`) reads
 `Authorization: Bearer <key>` or `X-Api-Key`, hashes it, and looks up the row;
 a missing, unknown or expired key is a 401. Only the key's sha256 is stored —
 a lost key cannot be recovered, only reissued.
 
-Roles are linear — `viewer < editor < admin` — and every check goes through
-`@linq/shared`'s `can`/`roleAtLeast`, wrapped on the server by
-`middleware/authorize.ts`'s `authorize`. An editor creates and edits any
-link; archiving, restoring and purging a link are admin-only. Links carry no
+A key's claims are `(action, subject)` pairs evaluated by CASL
+(`resources/docs/adr/0017`); `viewer`, `editor` and `admin` are presets that
+expand to a claim list. Every check goes through the principal's ability,
+wrapped on the server by `middleware/authorize.ts`'s `authorize`, and the
+Client UI gates its menus on the same `PermissionUtil`. An editor creates and
+edits any link; archiving, restoring and purging a link are admin claims. Links carry no
 reference to the key that created them, so revoking a key never touches its
 links (`resources/docs/adr/0016`).
 
@@ -77,14 +79,60 @@ request
 authenticate (hash + look up api_keys) ──miss/expired──► 401
   │ hit
   ▼
-principal { keyId, role, name }
+principal { keyId, name, claims, ability }
   │
   ▼
-route handler's assert*(principal, …) ──fails──► 403
+controller's authorize(principal, action, subject) ──fails──► 403
   │ passes
   ▼
 handler runs
 ```
+
+## Agents: MCP over the REST routes
+
+`POST /api/mcp` is a Model Context Protocol server for AI agents
+(`resources/docs/adr/0023`): stateless Streamable HTTP, one JSON-RPC message
+per POST, no session and no event stream, written by hand rather than with the
+SDK. `McpController` handles the transport, `McpService` answers `initialize`,
+`ping`, `tools/list` and `tools/call`, and the tools themselves are a catalog
+(`mcp/tools/`), each a name, a description written for a model, a strict input
+schema, the claim it needs and the REST request it maps to.
+
+A tool call never reaches a service directly. `McpToolRunner` sends it to its
+`/api/v1` route on the same app, with the caller's own key, so it passes the
+same authentication, rate limit, validation, permission check and side effects
+as a REST call, and a refusal comes back in the route's own words. Path ids are
+validated as UUIDs before the URL is built, so a tool can reach only its own
+route.
+
+```
+POST /api/mcp
+  │
+  ▼
+mcpOrigin (Origin listed, or absent) ──no──► 403      ← before CORS answers a preflight
+  │
+  ▼
+CORS, 1 MB body limit, authenticate (401 + Bearer challenge), rate limit (1 unit)
+  │
+  ▼
+McpController: one message, version header ──► notification/response: 202
+  │ request
+  ▼
+McpService ── tools/list ──► tools the key's claims allow
+  │ tools/call
+  ▼
+claim gate, strict input schema ──fails──► isError result, nothing dispatched
+  │
+  ▼
+McpToolRunner ──► app.fetch("/api/v1/…", caller's key) ──► the REST route as usual (1 more unit)
+  │
+  ▼
+route's JSON as the tool result; 4xx as isError in its own words; 5xx masked
+```
+
+Purge, key management and domain writes have no tool. One `limitByKey`
+instance serves both `/api/v1` and `/api/mcp`, so an agent and a REST client
+holding the same key share one budget.
 
 ## Data model
 

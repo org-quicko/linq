@@ -55,6 +55,12 @@
               "auth/api-keys",
               "auth/roles-and-permissions"
             ]
+          },
+          {
+            "group": "AI Agents",
+            "pages": [
+              "guides/mcp"
+            ]
           }
         ]
       },
