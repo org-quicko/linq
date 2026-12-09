@@ -29,8 +29,10 @@ beforeAll(() => {
       url: String(input),
       authorization: new Headers(init?.headers).get("authorization"),
     })
+    // A server whose key is revoked answers 401.
+    const status = String(input).startsWith("https://revoked.example") ? 401 : 200
     return new Response(JSON.stringify({ ok: true }), {
-      status: 200,
+      status,
       headers: { "content-type": "application/json" },
     })
   }) as typeof fetch
@@ -61,4 +63,27 @@ test("a bound call reaches its own server, not the active one", async () => {
     { url: "https://staging.example/api/v1/keys", authorization: "Bearer linq_s" },
     { url: "https://prod.example/api/v1/me", authorization: "Bearer linq_p" },
   ])
+})
+
+test("a 401 on a bound call leaves the active connection alone; on the active one, drops it", async () => {
+  const { activeServer, addServer, setActiveServer } = await import("../lib/servers.ts")
+  const { api, ApiError } = await import("../lib/api.ts")
+  const location = (globalThis as unknown as { window: { location: { href: string } } }).window
+    .location
+
+  const revoked = addServer({ name: "old", apiUrl: "https://revoked.example", apiKey: "linq_r" })
+  const prod = addServer({ name: "prod", apiUrl: "https://prod.example", apiKey: "linq_p" })
+  setActiveServer(prod.id)
+  location.href = ""
+
+  await expect(api("/v1/keys", { method: "POST", server: revoked })).rejects.toBeInstanceOf(
+    ApiError,
+  )
+  expect(activeServer()?.id).toBe(prod.id)
+  expect(location.href).toBe("")
+
+  setActiveServer(revoked.id)
+  await expect(api("/v1/me")).rejects.toBeInstanceOf(ApiError)
+  expect(activeServer()).toBeNull()
+  expect(location.href).toContain("reason=unauthorized")
 })

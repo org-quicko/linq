@@ -38,11 +38,13 @@ import {
   mcpEndpoint,
   mcpServersJson,
   type Shell,
+  shownServerStatus,
   TRY_PROMPT,
 } from "../lib/agents"
 import { useRun } from "../lib/hooks"
-import { activeServer, type Server } from "../lib/servers"
-import { useGetMeQuery, useMintKeyMutation } from "../lib/store/keys"
+import { activeServer, listServers, type Server } from "../lib/servers"
+import { useAppDispatch } from "../lib/store"
+import { keysApi, mintKeyOn, useGetMeQuery } from "../lib/store/keys"
 
 type KeySource = "connection" | "other"
 
@@ -68,28 +70,33 @@ export function AgentSetup({ actor }: { actor: Actor }) {
   /** The claims of a key minted here, so its abilities can be shown; unknown for a pasted one. */
   const [otherClaims, setOtherClaims] = useState<readonly Claim[] | null>(null)
   const [reveal, setReveal] = useState(false)
-  /** Another tab made a different server active; this page stays on its own. */
-  const [switchedAway, setSwitchedAway] = useState(false)
+  /** How the server this page shows stands after changes in another tab. */
+  const [status, setStatus] = useState<"current" | "switched" | "gone">("current")
 
   // Storage is a browser-only thing, so this waits for the client. The server
   // read here is the one this page sets up, for its whole life: every setup
   // pairs its endpoint with its key, and a key is minted on it explicitly. A
   // switch in another tab is only reported, never followed, so it can neither
-  // mix two servers nor throw away a key minted here and not yet copied.
+  // mix two servers nor throw away a key minted here and not yet copied. A
+  // server removed, or given a new address or key, stops being offered at all.
   useEffect(() => {
     const shown = activeServer()
     setServer(shown)
     const onStorage = () => {
-      const now = activeServer()
-      setSwitchedAway(
-        now?.id !== shown?.id || now?.apiUrl !== shown?.apiUrl || now?.apiKey !== shown?.apiKey,
-      )
+      if (shown) setStatus(shownServerStatus(shown, listServers(), activeServer()?.id ?? null))
     }
     window.addEventListener("storage", onStorage)
     return () => window.removeEventListener("storage", onStorage)
   }, [])
 
   if (!server) return null
+  if (status === "gone")
+    return (
+      <p className="rounded-lg border p-4 text-sm text-muted-foreground">
+        {server.name} was removed or changed in another tab, so this page no longer offers its key.
+        Reload to set up the active server.
+      </p>
+    )
 
   const endpoint = mcpEndpoint(server.apiUrl)
   const key = source === "connection" ? server.apiKey : otherKey.trim()
@@ -115,7 +122,7 @@ export function AgentSetup({ actor }: { actor: Actor }) {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          {switchedAway ? (
+          {status === "switched" ? (
             <p className="rounded-lg border p-3 text-sm text-muted-foreground">
               Another tab switched to a different server. This page still sets up{" "}
               <span className="font-medium text-foreground">{server.name}</span>; reload it to set
@@ -418,7 +425,7 @@ function MintAgentKey({
   agentName: string
   onMinted: (secret: string, preset: KeyPreset) => void
 }) {
-  const [mintKey] = useMintKeyMutation()
+  const dispatch = useAppDispatch()
   const [preset, setPreset] = useState<KeyPreset>("editor")
   const { run, saving } = useRun()
 
@@ -438,10 +445,13 @@ function MintAgentKey({
         className="mb-6 cursor-pointer"
         disabled={saving}
         onClick={() =>
-          run(() => mintKey({ name: `AI agent (${agentName})`, preset, server }).unwrap(), {
+          run(() => mintKeyOn(server, { name: `AI agent (${agentName})`, preset }), {
             success: "Key created for the agent.",
             fallback: "Could not create a key.",
-            onSuccess: (created) => onMinted(created.secret, preset),
+            onSuccess: (created) => {
+              dispatch(keysApi.util.invalidateTags([{ type: "Key", id: "LIST" }]))
+              onMinted(created.secret, preset)
+            },
           })
         }
       >

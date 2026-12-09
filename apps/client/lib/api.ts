@@ -50,9 +50,19 @@ export async function api<T>(
   const res = await fetch(`${apiBase(server)}${path}`, { ...init, headers })
 
   if (res.status === 401) {
-    disconnect()
-    const unauthorizedLanding = appUrl("/?reason=unauthorized")
-    if (window.location.pathname !== LANDING_PATH) window.location.href = unauthorizedLanding
+    // Only the active connection is dropped, and only when it is the one the
+    // 401 was for: a call bound to another server reports its error instead.
+    const active = activeServer()
+    const isActive =
+      active !== null &&
+      active.id === server.id &&
+      active.apiUrl === server.apiUrl &&
+      active.apiKey === server.apiKey
+    if (isActive) {
+      disconnect()
+      const unauthorizedLanding = appUrl("/?reason=unauthorized")
+      if (window.location.pathname !== LANDING_PATH) window.location.href = unauthorizedLanding
+    }
     throw new ApiError(401, "unauthorized", "That API key is no longer valid.")
   }
 

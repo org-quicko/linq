@@ -1,5 +1,5 @@
 import type { ApiKey, ApiKeyCreated, ApiKeySummary, KeyPreset, Page } from "@linq/shared"
-import { qs } from "../api"
+import { api, qs } from "../api"
 import type { Server } from "../servers"
 import { apiSlice } from "./api"
 
@@ -26,10 +26,9 @@ export const keysApi = apiSlice.injectEndpoints({
 
     mintKey: build.mutation<
       ApiKeyCreated,
-      // `server` pins the mint to one saved server rather than whichever is active.
-      { name: string; preset: KeyPreset; expires_at?: string | null; server?: Server }
+      { name: string; preset: KeyPreset; expires_at?: string | null }
     >({
-      query: ({ server, ...body }) => ({ path: "/v1/keys", method: "POST", body, server }),
+      query: (body) => ({ path: "/v1/keys", method: "POST", body }),
       invalidatesTags: [{ type: "Key", id: "LIST" }],
     }),
 
@@ -58,3 +57,20 @@ export const {
   useUpdateKeyMutation,
   useRevokeKeyMutation,
 } = keysApi
+
+/**
+ * Mints a key on one particular saved server, whichever is active. Kept out of
+ * RTK Query on purpose: a mutation's arguments are recorded in Redux action
+ * history, and the server's own key must not be. The caller invalidates the
+ * key list afterwards.
+ *
+ * @param server - The server to mint on, with the key that authorizes it.
+ * @param body - The new key's name and claim preset.
+ * @returns The created key, its secret included once.
+ */
+export function mintKeyOn(
+  server: Server,
+  body: { name: string; preset: KeyPreset },
+): Promise<ApiKeyCreated> {
+  return api<ApiKeyCreated>("/v1/keys", { method: "POST", body: JSON.stringify(body), server })
+}

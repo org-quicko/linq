@@ -14,6 +14,7 @@ import {
   maskKey,
   mcpEndpoint,
   mcpServersJson,
+  shownServerStatus,
 } from "../lib/agents.ts"
 
 const c: AgentConnection = {
@@ -163,5 +164,24 @@ describe("what a key lets an agent do", () => {
       archiveLinks: false,
     })
     expect(agentAbilities(claimsForPreset.admin).archiveLinks).toBe(true)
+  })
+})
+
+describe("the server a setup page shows, after another tab changes the saved servers", () => {
+  const shown = { id: "a", apiUrl: "https://a.example", apiKey: "linq_a" }
+  const other = { id: "b", apiUrl: "https://b.example", apiKey: "linq_b" }
+
+  test("still active, or only no longer active: the page stays correct for it", () => {
+    expect(shownServerStatus(shown, [shown, other], "a")).toBe("current")
+    expect(shownServerStatus(shown, [shown, other], "b")).toBe("switched")
+    expect(shownServerStatus(shown, [shown], null)).toBe("switched")
+  })
+
+  test("removed, or given a new address or key: the page must stop offering it", () => {
+    expect(shownServerStatus(shown, [other], "b")).toBe("gone")
+    expect(shownServerStatus(shown, [{ ...shown, apiKey: "linq_new" }], "a")).toBe("gone")
+    expect(shownServerStatus(shown, [{ ...shown, apiUrl: "https://moved.example" }], "a")).toBe(
+      "gone",
+    )
   })
 })

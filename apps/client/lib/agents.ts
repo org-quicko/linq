@@ -155,6 +155,27 @@ export function agentAbilities(claims: readonly Claim[]): AgentAbilities {
   }
 }
 
+/**
+ * Where the server a setup page shows stands, after another tab changed the
+ * saved servers: still the active one; still saved but no longer active
+ * (`switched`: keep the page, it is still correct for its server); or removed
+ * or given a new address or key (`gone`: the page must stop offering it).
+ *
+ * @param shown - The server the page was opened for.
+ * @param saved - Every saved server now.
+ * @param activeId - The active server's id now.
+ * @returns The status.
+ */
+export function shownServerStatus(
+  shown: { id: string; apiUrl: string; apiKey: string },
+  saved: readonly { id: string; apiUrl: string; apiKey: string }[],
+  activeId: string | null,
+): "current" | "switched" | "gone" {
+  const record = saved.find((server) => server.id === shown.id)
+  if (!record || record.apiUrl !== shown.apiUrl || record.apiKey !== shown.apiKey) return "gone"
+  return activeId === shown.id ? "current" : "switched"
+}
+
 /** A first request that exercises reading, whatever the key may do. */
 export const TRY_PROMPT =
   "Using linq: who am I, which domains can I create short links on, and which are my five most visited links?"
