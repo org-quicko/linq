@@ -267,6 +267,26 @@ describe("transport", () => {
     expect(await linkCount(h)).toBe(before)
   })
 
+  test("a notification or response is still refused for a bad version, or a modern response", async () => {
+    const notify = { jsonrpc: "2.0", method: "notifications/initialized" }
+    const unsupported = await rpc(h, editor.key, notify, { version: "2025-03-26" })
+    expect(unsupported.status).toBe(400)
+    expect((await unsupported.json()).error.code).toBe(-32022)
+
+    const modernResponse = await rpc(
+      h,
+      editor.key,
+      { jsonrpc: "2.0", id: 9, result: {} },
+      {
+        version: "2026-07-28",
+      },
+    )
+    expect(modernResponse.status).toBe(400)
+    expect((await modernResponse.json()).error.code).toBe(-32600)
+
+    expect((await rpc(h, editor.key, notify, { version: "2026-07-28" })).status).toBe(202)
+  })
+
   test("a body over 1 MB is a 413", async () => {
     const res = await rpc(h, viewer.key, {
       jsonrpc: "2.0",
@@ -324,6 +344,13 @@ describe("origin", () => {
     expect(preflight.status).toBe(204)
     expect(preflight.headers.get("access-control-allow-headers")).toContain("mcp-protocol-version")
     expect((await rpc(ho, key, ping, { origin: ALLOWED })).status).toBe(200)
+
+    // A browser can read why it was refused and when to retry.
+    const refused = await rpc(ho, undefined, ping, { origin: ALLOWED })
+    expect(refused.status).toBe(401)
+    const exposed = refused.headers.get("access-control-expose-headers")?.toLowerCase() ?? ""
+    expect(exposed).toContain("www-authenticate")
+    expect(exposed).toContain("retry-after")
   })
 
   test("no Origin header (a native client) passes", async () => {
@@ -362,6 +389,26 @@ describe("tools/list", () => {
     expect((await toolNames(h, admin.key)).sort()).toEqual(
       [...READ_TOOLS, ...EDITOR_TOOLS, ...ADMIN_TOOLS].sort(),
     )
+  })
+
+  test("only additive writes claim to be non-destructive", async () => {
+    const res = await rpc(h, admin.key, { jsonrpc: "2.0", id: 1, method: "tools/list" })
+    const hints = Object.fromEntries(
+      (await res.json()).result.tools.map((tool: McpToolDescriptor) => [
+        tool.name,
+        tool.annotations.destructiveHint,
+      ]),
+    )
+    for (const name of [
+      "update_link",
+      "set_link_rules",
+      "archive_link",
+      "update_qr_code",
+      "delete_qr_code",
+    ])
+      expect(hints[name]).toBe(true)
+    for (const name of ["create_link", "restore_link", "create_qr_code"])
+      expect(hints[name]).toBe(false)
   })
 
   test("never offers purge, key management or domain writes", async () => {
@@ -483,6 +530,21 @@ describe("tools/call", () => {
     expect(reread).toMatchObject({ status: "active", slug: link.slug })
   })
 
+  test("invalid arguments are a protocol error on 2025-06-18, a tool result from 2025-11-25", async () => {
+    const message = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "get_link", arguments: {} },
+    }
+    const june = await (await rpc(h, viewer.key, message, { version: "2025-06-18" })).json()
+    expect(june.error.code).toBe(-32602)
+    expect(june.result).toBeUndefined()
+
+    const november = await (await rpc(h, viewer.key, message, { version: "2025-11-25" })).json()
+    expect(november.result.isError).toBe(true)
+  })
+
   test("a path id must be a UUID, so no tool can reach another route", async () => {
     const archived = await h.createLink(editor.key, domain)
     await h.request(`/api/v1/links/${archived.id}`, { key: admin.key, method: "DELETE" })
@@ -563,14 +625,23 @@ describe("tools/call", () => {
   })
 
   test("list_tags and get_analytics_breakdown are bounded", async () => {
-    const tags = (await call(h, viewer.key, "list_tags", { limit: 1 })).result.structuredContent
-    expect(tags.data).toHaveLength(1)
+    // Its own data, so it holds when run alone.
+    await h.createLink(editor.key, domain, { tags: ["bounded-top", "bounded-low"] })
+    await h.createLink(editor.key, domain, { tags: ["bounded-top"] })
+    const all = (await call(h, viewer.key, "list_tags", { limit: 1000 })).result.structuredContent
+    const top = all.data.find((t: { tag: string }) => t.tag === "bounded-top")
+    expect(top.count).toBeGreaterThan(
+      all.data.find((t: { tag: string }) => t.tag === "bounded-low").count,
+    )
+    const one = (await call(h, viewer.key, "list_tags", { limit: 1 })).result.structuredContent
+    expect(one.data).toEqual([all.data[0]])
+
     await h.recordVisits(null, domain, { human: 1 }, { referer: "one.test" })
     await h.recordVisits(null, domain, { human: 2 }, { referer: "two.test" })
-    const top = (
+    const busiest = (
       await call(h, viewer.key, "get_analytics_breakdown", { dimension: "referer", limit: 1 })
     ).result.structuredContent
-    expect(top.data).toEqual([expect.objectContaining({ key: "two.test" })])
+    expect(busiest.data).toEqual([expect.objectContaining({ key: "two.test" })])
   })
 
   test("list_visits reads the raw log", async () => {
@@ -819,13 +890,26 @@ describe("modern era (2026-07-28)", () => {
     const cases: [string, Record<string, unknown>, ModernOptions, number][] = [
       ["tools/list", {}, { meta: { [MCP_META.clientCapabilities]: undefined } }, -32602],
       ["tools/list", {}, { meta: null }, -32602],
-      ["tools/list", {}, { meta: { [MCP_META.protocolVersion]: "2025-11-25" } }, -32022],
-      ["tools/list", {}, { meta: { [MCP_META.protocolVersion]: "2099-01-01" } }, -32022],
+      // Header and _meta disagree: malformed, not unsupported.
+      ["tools/list", {}, { meta: { [MCP_META.protocolVersion]: "2025-11-25" } }, -32020],
+      ["tools/list", {}, { meta: { [MCP_META.protocolVersion]: "2099-01-01" } }, -32020],
+      [
+        "tools/list",
+        {},
+        {
+          meta: { [MCP_META.protocolVersion]: "2099-01-01" },
+          headers: { "mcp-protocol-version": "2099-01-01" },
+        },
+        -32022,
+      ],
       ["tools/list", {}, { headers: { "mcp-protocol-version": "2025-11-25" } }, -32020],
       ["tools/list", {}, { headers: { "mcp-method": undefined } }, -32020],
       ["tools/list", {}, { headers: { "mcp-method": "tools/call" } }, -32020],
       ["tools/call", create, { headers: { "mcp-name": undefined } }, -32020],
       ["tools/call", create, { headers: { "mcp-name": "whoami" } }, -32020],
+      // Malformed base64, and base64 of bytes that are not UTF-8.
+      ["tools/call", create, { headers: { "mcp-name": "=?base64?Y3Jl*XRlX2xpbms=?=" } }, -32020],
+      ["tools/call", create, { headers: { "mcp-name": "=?base64?/w==?=" } }, -32020],
     ]
     for (const [method, params, options, code] of cases) {
       const res = await modern(editor.key, method, params, options)

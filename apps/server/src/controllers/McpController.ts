@@ -48,14 +48,27 @@ export class McpController {
         JsonRpcUtil.error(message.id, JSON_RPC_ERROR.invalidRequest, message.message),
         400,
       )
-    if (message.kind !== "request") return c.body(null, 202)
-
-    const { request } = message
     const headers = {
       protocolVersion: c.req.header("mcp-protocol-version"),
       method: c.req.header("mcp-method"),
       name: c.req.header("mcp-name"),
     }
+    if (message.kind !== "request") {
+      const refusedMessage = McpEraUtil.checkUnanswered(message.kind, headers.protocolVersion)
+      if (refusedMessage)
+        return c.json(
+          JsonRpcUtil.error(
+            undefined,
+            refusedMessage.code,
+            refusedMessage.message,
+            refusedMessage.data,
+          ),
+          400,
+        )
+      return c.body(null, 202)
+    }
+
+    const { request } = message
     const era = McpEraUtil.eraOf(request, headers.protocolVersion)
     const refused = McpEraUtil.check(request, era, headers)
     if (refused)
@@ -70,6 +83,9 @@ export class McpController {
         requestId: McpController.requestId(),
       },
       era,
+      // Checked above: the legacy header after initialize, or the modern one,
+      // which must equal `_meta`'s.
+      headers.protocolVersion,
     )
     // The modern era carries a JSON-RPC error's meaning in the HTTP status too;
     // the legacy era answers 200 and leaves it to the body.

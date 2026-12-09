@@ -55,20 +55,27 @@ export class McpService {
    * @param request - A JSON-RPC request the transport admitted.
    * @param caller - The authenticated key and its credential.
    * @param era - The era the request is served in.
+   * @param version - The revision it was admitted under (absent on `initialize`).
    * @returns The JSON-RPC reply.
    */
   @Log("mcp.request", {
-    in: (request: JsonRpcRequest, _caller: McpCaller, era: McpEra) => ({
+    in: (request: JsonRpcRequest, _caller: McpCaller, era: McpEra, version?: string) => ({
       era,
+      version,
       method: request.method,
       tool: request.method === "tools/call" ? McpService.toolNameOf(request.params) : undefined,
     }),
   })
-  async handle(request: JsonRpcRequest, caller: McpCaller, era: McpEra): Promise<JsonRpcReply> {
+  async handle(
+    request: JsonRpcRequest,
+    caller: McpCaller,
+    era: McpEra,
+    version?: string,
+  ): Promise<JsonRpcReply> {
     try {
       return era === "modern"
-        ? this.complete(await this.modern(request, caller))
-        : await this.legacy(request, caller)
+        ? this.complete(await this.modern(request, caller, version))
+        : await this.legacy(request, caller, version)
     } catch (err) {
       Logger.forRequest().error({ err }, "mcp request failed")
       return JsonRpcUtil.error(request.id, JSON_RPC_ERROR.internalError, "internal error")
@@ -76,7 +83,11 @@ export class McpService {
   }
 
   /** 2026-07-28: no handshake, no `ping`; the client may ask what the server is first. */
-  private async modern(request: JsonRpcRequest, caller: McpCaller): Promise<JsonRpcReply> {
+  private async modern(
+    request: JsonRpcRequest,
+    caller: McpCaller,
+    version: string | undefined,
+  ): Promise<JsonRpcReply> {
     switch (request.method) {
       case "server/discover":
         return JsonRpcUtil.result(request.id, {
@@ -96,14 +107,18 @@ export class McpService {
           cacheScope: "private",
         })
       case "tools/call":
-        return this.callTool(request, caller)
+        return this.callTool(request, caller, version)
       default:
         return McpService.methodNotFound(request)
     }
   }
 
   /** 2025-11-25 and 2025-06-18: opened with `initialize`. */
-  private async legacy(request: JsonRpcRequest, caller: McpCaller): Promise<JsonRpcReply> {
+  private async legacy(
+    request: JsonRpcRequest,
+    caller: McpCaller,
+    version: string | undefined,
+  ): Promise<JsonRpcReply> {
     switch (request.method) {
       case "initialize":
         return this.initialize(request)
@@ -114,7 +129,7 @@ export class McpService {
           tools: this.catalog.listFor(caller.principal.ability),
         })
       case "tools/call":
-        return this.callTool(request, caller)
+        return this.callTool(request, caller, version)
       default:
         return McpService.methodNotFound(request)
     }
@@ -143,11 +158,16 @@ export class McpService {
 
   /**
    * A malformed call or an unknown tool is a protocol error (`-32602`). A known
-   * tool the key's claims do not reach, or arguments that do not fit its schema,
-   * is a tool result with `isError`, so the model reads why and corrects course;
-   * neither reaches the route.
+   * tool the key's claims do not reach is a tool result with `isError`, so the
+   * model reads why and corrects course. So are arguments that do not fit its
+   * schema, from 2025-11-25 on; 2025-06-18 classes them as a protocol error.
+   * Neither reaches the route.
    */
-  private async callTool(request: JsonRpcRequest, caller: McpCaller): Promise<JsonRpcReply> {
+  private async callTool(
+    request: JsonRpcRequest,
+    caller: McpCaller,
+    version: string | undefined,
+  ): Promise<JsonRpcReply> {
     const params = McpService.CALL_PARAMS.safeParse(request.params)
     if (!params.success)
       return JsonRpcUtil.error(
@@ -172,6 +192,13 @@ export class McpService {
     }
 
     const args = tool.input.safeParse(params.data.arguments ?? {})
+    if (!args.success && version !== undefined && McpService.ARGUMENTS_ARE_PARAMS.has(version))
+      return JsonRpcUtil.error(
+        request.id,
+        JSON_RPC_ERROR.invalidParams,
+        `invalid arguments for ${tool.name}`,
+        args.error.issues,
+      )
     if (!args.success)
       return JsonRpcUtil.result(
         request.id,
@@ -227,6 +254,9 @@ export class McpService {
 
   /** Tools only, and the list never changes while the process runs. */
   private static readonly CAPABILITIES = { tools: { listChanged: false } }
+
+  /** Revisions in which a tool's invalid arguments are a JSON-RPC `-32602`, not a tool result. */
+  private static readonly ARGUMENTS_ARE_PARAMS = new Set(["2025-06-18"])
 
   private static readonly DISCOVER_TTL_MS = 300_000
 

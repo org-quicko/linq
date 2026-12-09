@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test"
+import { claimsForPreset } from "@linq/shared"
 import {
   type AgentConnection,
+  agentAbilities,
   claudeCodeCommand,
   claudeDesktopJson,
   codexToml,
   cursorInstallUrl,
   cursorJson,
   isAgentName,
+  isCleartextEndpoint,
   isLocalEndpoint,
   maskKey,
   mcpEndpoint,
@@ -29,6 +32,12 @@ describe("the endpoint", () => {
     expect(isLocalEndpoint("http://localhost:3000/api/mcp")).toBe(true)
     expect(isLocalEndpoint("http://127.0.0.1:3000/api/mcp")).toBe(true)
     expect(isLocalEndpoint(c.endpoint)).toBe(false)
+  })
+
+  test("knows when a key would cross the network in clear text", () => {
+    expect(isCleartextEndpoint("http://links.example.com/api/mcp")).toBe(true)
+    expect(isCleartextEndpoint("http://localhost:3000/api/mcp")).toBe(false)
+    expect(isCleartextEndpoint(c.endpoint)).toBe(false)
   })
 })
 
@@ -57,6 +66,14 @@ describe("Claude Code", () => {
     const ps = claudeCodeCommand(quoted, "powershell")
     expect(ps).toContain("'https://x.example/it''s/api/mcp'")
     expect(ps).toContain("2>$null")
+  })
+
+  test("PowerShell's typographic single quotes are escaped too, so none ends the string", () => {
+    const curly = { ...c, key: "linq_a\u2019; Remove-Item x \u2018b\u201Ac\u201Bd" }
+    const ps = claudeCodeCommand(curly, "powershell")
+    expect(ps).toContain(
+      "linq_a\u2019\u2019; Remove-Item x \u2018\u2018b\u201A\u201Ac\u201B\u201Bd",
+    )
   })
 })
 
@@ -94,9 +111,12 @@ describe("Claude Desktop", () => {
     expect(JSON.stringify(entry.args)).not.toContain("linq_secret123")
   })
 
-  test("allows plain http only when the endpoint is http", () => {
-    const local = { ...c, endpoint: "http://localhost:3000/api/mcp" }
-    expect(JSON.parse(claudeDesktopJson(local)).mcpServers.linq.args).toContain("--allow-http")
+  test("allows plain http only to this machine, never a remote host", () => {
+    const args = (endpoint: string) =>
+      JSON.parse(claudeDesktopJson({ ...c, endpoint })).mcpServers.linq.args
+    expect(args("http://localhost:3000/api/mcp")).toContain("--allow-http")
+    expect(args("http://links.example.com/api/mcp")).not.toContain("--allow-http")
+    expect(args(c.endpoint)).not.toContain("--allow-http")
   })
 })
 
@@ -105,5 +125,42 @@ test("the common mcpServers shape is a typed http server", () => {
     mcpServers: {
       linq: { type: "http", url: c.endpoint, headers: { Authorization: "Bearer linq_secret123" } },
     },
+  })
+})
+
+describe("what a key lets an agent do", () => {
+  test("follows each claim on its own, not a preset's shape", () => {
+    expect(agentAbilities([{ action: "read", subject: "Visit" }])).toEqual({
+      reads: ["the visit log"],
+      createLinks: false,
+      editLinks: false,
+      archiveLinks: false,
+    })
+    expect(agentAbilities([{ action: "update", subject: "Link" }])).toEqual({
+      reads: [],
+      createLinks: false,
+      editLinks: true,
+      archiveLinks: false,
+    })
+    expect(agentAbilities([])).toEqual({
+      reads: [],
+      createLinks: false,
+      editLinks: false,
+      archiveLinks: false,
+    })
+  })
+
+  test("matches the presets", () => {
+    expect(agentAbilities(claimsForPreset.viewer)).toMatchObject({
+      reads: ["links, rules and tags", "domains", "QR codes", "analytics", "the visit log"],
+      createLinks: false,
+      editLinks: false,
+    })
+    expect(agentAbilities(claimsForPreset.editor)).toMatchObject({
+      createLinks: true,
+      editLinks: true,
+      archiveLinks: false,
+    })
+    expect(agentAbilities(claimsForPreset.admin).archiveLinks).toBe(true)
   })
 })

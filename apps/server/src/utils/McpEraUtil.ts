@@ -37,9 +37,10 @@ export class McpEraUtil {
    *
    * Legacy: after `initialize`, a supported `MCP-Protocol-Version` header.
    * Modern, in this order: `_meta` carries `protocolVersion` and
-   * `clientCapabilities` (else `-32602`); the revision is a modern one linq
-   * speaks (else `-32022`); `MCP-Protocol-Version`, `Mcp-Method` and, on
-   * `tools/call`, `Mcp-Name` match the body (else `-32020`). All are HTTP 400.
+   * `clientCapabilities` (else `-32602`); `MCP-Protocol-Version` matches it
+   * (else `-32020`); the revision is a modern one linq speaks (else `-32022`);
+   * `Mcp-Method` and, on `tools/call`, `Mcp-Name` match the body (else
+   * `-32020`). All are HTTP 400.
    *
    * @param request - A JSON-RPC request.
    * @param era - Its era, from `eraOf`.
@@ -70,15 +71,47 @@ export class McpEraUtil {
   }
 
   /**
+   * Whether a notification or a client's response may be accepted (an empty
+   * 202). Legacy: a version header, when sent, must be one linq speaks. Modern:
+   * a client may POST only requests and notifications, never a response.
+   *
+   * @param kind - What the message is.
+   * @param headerVersion - The `MCP-Protocol-Version` header, if sent.
+   * @returns `null` to accept, or the error to refuse it with (HTTP 400).
+   */
+  static checkUnanswered(
+    kind: "notification" | "response",
+    headerVersion: string | undefined,
+  ): JsonRpcError | null {
+    if (headerVersion === undefined) return null
+    if (!(MCP_PROTOCOL_VERSIONS as readonly string[]).includes(headerVersion))
+      return McpEraUtil.unsupported(headerVersion)
+    if (kind === "response" && McpEraUtil.isModern(headerVersion))
+      return {
+        code: JSON_RPC_ERROR.invalidRequest,
+        message: "a client may POST only requests and notifications in this revision",
+      }
+    return null
+  }
+
+  /**
    * An `Mcp-Name` value as sent: plain, or `=?base64?…?=` for one that is not
-   * plain ASCII.
+   * plain ASCII. Strict: anything but well-formed base64 of valid UTF-8 inside
+   * the sentinel decodes to `undefined`, so it can never match a name.
    *
    * @param value - The header value.
-   * @returns The decoded name.
+   * @returns The decoded name, or `undefined` when the encoding is malformed.
    */
-  static decodeHeaderValue(value: string): string {
+  static decodeHeaderValue(value: string): string | undefined {
     const encoded = /^=\?base64\?(.*)\?=$/.exec(value)
-    return encoded ? Buffer.from(encoded[1] ?? "", "base64").toString("utf8") : value
+    if (!encoded) return value
+    const base64 = encoded[1] ?? ""
+    if (base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) return undefined
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(base64, "base64"))
+    } catch {
+      return undefined
+    }
   }
 
   private static checkLegacy(
@@ -109,10 +142,12 @@ export class McpEraUtil {
         code: JSON_RPC_ERROR.invalidParams,
         message: `a request without initialize must carry _meta "${MCP_META.protocolVersion}" and "${MCP_META.clientCapabilities}"`,
       }
-    if (!McpEraUtil.isModern(version)) return McpEraUtil.unsupported(version)
-
+    // Header and body must agree before either is judged: a disagreement is a
+    // malformed request, not an unsupported revision.
     if (headers.protocolVersion !== version)
       return McpEraUtil.mismatch("MCP-Protocol-Version", `_meta "${MCP_META.protocolVersion}"`)
+    if (!McpEraUtil.isModern(version)) return McpEraUtil.unsupported(version)
+
     if (headers.method !== request.method) return McpEraUtil.mismatch("Mcp-Method", "method")
     const name = McpEraUtil.isObject(request.params) ? request.params.name : undefined
     if (

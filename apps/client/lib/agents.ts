@@ -1,3 +1,6 @@
+import type { Claim } from "@linq/shared"
+import { PermissionUtil } from "@linq/shared"
+
 /**
  * The setup an AI agent's MCP client needs to reach one linq server: its
  * `/api/mcp` endpoint, a name to list it under, and the key it acts with.
@@ -29,6 +32,14 @@ export function isAgentName(name: string): boolean {
 /** A saved server's MCP endpoint. `apiUrl` is an origin with no trailing slash. */
 export function mcpEndpoint(apiUrl: string): string {
   return `${apiUrl.replace(/\/+$/, "")}/api/mcp`
+}
+
+/**
+ * Whether a key sent to the endpoint would cross a network unencrypted: plain
+ * http to anything but this machine.
+ */
+export function isCleartextEndpoint(endpoint: string): boolean {
+  return endpoint.startsWith("http://") && !isLocalEndpoint(endpoint)
 }
 
 /** Whether the endpoint is on this machine, where only a local process can reach it. */
@@ -90,7 +101,8 @@ export function claudeDesktopJson(c: AgentConnection): string {
   // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal placeholder mcp-remote fills from `env`
   const header = "Authorization:${LINQ_AUTH_HEADER}"
   const args = ["-y", "mcp-remote", c.endpoint, "--header", header]
-  if (c.endpoint.startsWith("http://")) args.push("--allow-http")
+  // Plain http only to this machine: anywhere else it would send the key in clear text.
+  if (c.endpoint.startsWith("http://") && isLocalEndpoint(c.endpoint)) args.push("--allow-http")
   return json({
     mcpServers: {
       [c.name]: { command: "npx", args, env: { LINQ_AUTH_HEADER: `Bearer ${c.key}` } },
@@ -105,6 +117,42 @@ export function mcpServersJson(c: AgentConnection): string {
       [c.name]: { type: "http", url: c.endpoint, headers: { Authorization: `Bearer ${c.key}` } },
     },
   })
+}
+
+/** What a key lets an agent do over MCP, claim by claim, as its tool list will show it. */
+export type AgentAbilities = {
+  /** The areas it may read, e.g. `["links, rules and tags", "analytics"]`. */
+  reads: string[]
+  /** `create_link`. */
+  createLinks: boolean
+  /** `update_link`, `set_link_rules` and the QR code writes, which all need `update Link`. */
+  editLinks: boolean
+  /** `archive_link` and `restore_link`. */
+  archiveLinks: boolean
+}
+
+/**
+ * Each tool's own claim, evaluated with the same rules the server applies, so
+ * a key with a custom claim list is described exactly.
+ *
+ * @param claims - The key's claims.
+ * @returns What the agent can do with it.
+ */
+export function agentAbilities(claims: readonly Claim[]): AgentAbilities {
+  const ability = PermissionUtil.defineAbility(claims)
+  const reads: [string, Parameters<typeof ability.can>[1]][] = [
+    ["links, rules and tags", "Link"],
+    ["domains", "Domain"],
+    ["QR codes", "QrCode"],
+    ["analytics", "Analytics"],
+    ["the visit log", "Visit"],
+  ]
+  return {
+    reads: reads.filter(([, subject]) => ability.can("read", subject)).map(([label]) => label),
+    createLinks: ability.can("create", "Link"),
+    editLinks: ability.can("update", "Link"),
+    archiveLinks: ability.can("archive", "Link"),
+  }
 }
 
 /** A first request that exercises reading, whatever the key may do. */
@@ -124,9 +172,12 @@ function posixQuote(value: string): string {
   return `'${value.replace(/'/g, `'"'"'`)}'`
 }
 
-/** One single-quoted PowerShell string; an embedded `'` is doubled. */
+/**
+ * One single-quoted PowerShell string. PowerShell ends a single-quoted string
+ * at any of ' ‘ ’ ‚ ‛, so each is doubled, not only the ASCII one.
+ */
 function powerShellQuote(value: string): string {
-  return `'${value.replace(/'/g, "''")}'`
+  return `'${value.replace(/['\u2018\u2019\u201A\u201B]/g, "$&$&")}'`
 }
 
 /** Base64 of UTF-8, which `btoa` alone cannot take. */

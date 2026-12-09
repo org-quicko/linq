@@ -137,7 +137,8 @@ export function createApp({
   // MCP is the one exception: its transport requires refusing an unlisted
   // Origin, so that check runs first, ahead of CORS answering a preflight.
   app.use("/api/mcp", mcpOrigin(config.LINQ_MCP_ALLOWED_ORIGINS))
-  app.use("/api/*", cors())
+  // A browser client needs to read why it was refused and when it may retry.
+  app.use("/api/*", cors({ exposeHeaders: ["Retry-After", "WWW-Authenticate"] }))
   // API writes are small JSON documents; cap both declared and streamed bodies
   // before a validator or JSON parser can buffer an arbitrary payload.
   app.use(

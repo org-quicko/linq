@@ -82,7 +82,7 @@ export class QrCodeTools {
       description:
         "Change a QR code's name, colours or pattern; anything omitted is left as it is. It cannot be moved to another link.",
       input: z.strictObject({ id: McpToolSchema.id, ...qrCodePatchSchema.shape }),
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       requires: { action: "update", subject: "Link" },
       request: ({ id, ...patch }) => ({
         method: "PATCH",

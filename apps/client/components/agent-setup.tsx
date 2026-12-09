@@ -8,8 +8,9 @@ import {
   PermissionUtil,
   PRESETS,
 } from "@linq/shared"
-import { Check, ExternalLink, Eye, EyeOff, Minus, Plus } from "lucide-react"
+import { Check, ExternalLink, Eye, EyeOff, Minus, Plus, TriangleAlert } from "lucide-react"
 import { type ReactNode, useEffect, useState } from "react"
+import { toast } from "sonner"
 import { CopyButton, Field, Picker } from "@/components/common"
 import { TabShell } from "@/components/patterns"
 import { Button } from "@/components/ui/button"
@@ -24,6 +25,7 @@ import {
 import { Input } from "@/components/ui/input"
 import {
   type AgentConnection,
+  agentAbilities,
   claudeCodeCommand,
   claudeDesktopJson,
   codexToml,
@@ -31,6 +33,7 @@ import {
   cursorJson,
   DEFAULT_AGENT_NAME,
   isAgentName,
+  isCleartextEndpoint,
   isLocalEndpoint,
   maskKey,
   mcpEndpoint,
@@ -67,8 +70,18 @@ export function AgentSetup({ actor }: { actor: Actor }) {
   const [otherClaims, setOtherClaims] = useState<readonly Claim[] | null>(null)
   const [reveal, setReveal] = useState(false)
 
-  // Storage is a browser-only thing, so this waits for the client.
-  useEffect(() => setServer(activeServer()), [])
+  // Storage is a browser-only thing, so this waits for the client. Switching
+  // server in another tab reloads this one: every setup here pairs one server's
+  // endpoint with that server's key, and a stale pairing would hand one
+  // server's key to another.
+  useEffect(() => {
+    setServer(activeServer())
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key.startsWith("linq.")) window.location.reload()
+    }
+    window.addEventListener("storage", onStorage)
+    return () => window.removeEventListener("storage", onStorage)
+  }, [])
 
   if (!server) return null
 
@@ -143,12 +156,24 @@ export function AgentSetup({ actor }: { actor: Actor }) {
                 />
               </Field>
               {PermissionUtil.can.manageKeys(actor) ? (
-                <MintAgentKey agentName={connection.name} onMinted={adoptMinted} />
+                <MintAgentKey
+                  serverId={server.id}
+                  agentName={connection.name}
+                  onMinted={adoptMinted}
+                />
               ) : null}
             </div>
           ) : null}
 
           <Capabilities claims={claims} />
+
+          {isCleartextEndpoint(endpoint) ? (
+            <p className="flex items-start gap-2 rounded-lg border border-destructive/40 p-3 text-sm text-destructive">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+              This server is not served over HTTPS, so the key would cross the network unencrypted.
+              Put it behind HTTPS before connecting an agent.
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -261,11 +286,15 @@ function ClientTabs({
           content: (
             <Steps>
               <div>
-                <Button asChild size="sm" className="cursor-pointer">
-                  <a href={cursorInstallUrl(connection)}>
-                    Add to Cursor
-                    <ExternalLink className="size-3.5" />
-                  </a>
+                {/* Built on click, never an href: the link carries the key, and a
+                    copyable link address would hand it out unmasked. */}
+                <Button
+                  size="sm"
+                  className="cursor-pointer"
+                  onClick={() => window.location.assign(cursorInstallUrl(connection))}
+                >
+                  Add to Cursor
+                  <ExternalLink className="size-3.5" />
                 </Button>
               </div>
               <Step>
@@ -292,6 +321,12 @@ function ClientTabs({
                 <Step>
                   This server is on this computer, which only a local bridge like this one can
                   reach.
+                </Step>
+              ) : null}
+              {isCleartextEndpoint(connection.endpoint) ? (
+                <Step>
+                  The bridge refuses plain http to another machine, so it will not send the key
+                  unencrypted. Serve linq over HTTPS first.
                 </Step>
               ) : null}
             </Steps>
@@ -331,11 +366,12 @@ function Capabilities({ claims }: { claims: readonly Claim[] | null }) {
       </p>
     )
 
-  const ability = PermissionUtil.defineAbility(claims)
+  const can = agentAbilities(claims)
   const rows: [string, boolean][] = [
-    ["Read links, domains, QR codes, analytics and visits", ability.can("read", "Link")],
-    ["Create and edit links, rules and QR codes", ability.can("update", "Link")],
-    ["Archive and restore links", ability.can("archive", "Link")],
+    [can.reads.length ? `Read ${can.reads.join(", ")}` : "Read nothing", can.reads.length > 0],
+    ["Create links", can.createLinks],
+    ["Edit links, their rules and QR codes", can.editLinks],
+    ["Archive and restore links", can.archiveLinks],
   ]
 
   return (
@@ -358,11 +394,18 @@ function Capabilities({ claims }: { claims: readonly Claim[] | null }) {
   )
 }
 
-/** Mints a key for the agent alone, so it never carries this connection's own access. */
+/**
+ * Mints a key for the agent alone, so it never carries this connection's own
+ * access. Only on the server this page shows: the request goes to whichever
+ * server is active, so a switch in another tab must stop it rather than mint a
+ * key on one server for a setup that points at another.
+ */
 function MintAgentKey({
+  serverId,
   agentName,
   onMinted,
 }: {
+  serverId: string
   agentName: string
   onMinted: (secret: string, preset: KeyPreset) => void
 }) {
@@ -385,13 +428,17 @@ function MintAgentKey({
         variant="outline"
         className="mb-6 cursor-pointer"
         disabled={saving}
-        onClick={() =>
+        onClick={() => {
+          if (activeServer()?.id !== serverId) {
+            toast.error("The active server changed in another tab. Reload this page first.")
+            return
+          }
           run(() => mintKey({ name: `AI agent (${agentName})`, preset }).unwrap(), {
             success: "Key created for the agent.",
             fallback: "Could not create a key.",
             onSuccess: (created) => onMinted(created.secret, preset),
           })
-        }
+        }}
       >
         <Plus className="size-3.5" />
         Create key

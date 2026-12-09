@@ -107,7 +107,7 @@ export class LinkTools {
         id: McpToolSchema.id,
         ...linkPatchSchema.omit({ status: true }).shape,
       }),
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       requires: { action: "update", subject: "Link" },
       request: ({ id, ...patch }) => ({
         method: "PATCH",
