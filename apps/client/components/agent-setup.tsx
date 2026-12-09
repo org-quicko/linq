@@ -451,7 +451,7 @@ function MintAgentKey({
 function Snippet({ text, copy }: { text: string; copy?: string }) {
   return (
     <div className="relative rounded-lg border bg-muted">
-      <pre className="overflow-x-auto p-3 pr-20 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
+      <pre className="overflow-x-auto p-3 pr-20 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
         {text}
       </pre>
       <div className="absolute top-1.5 right-1.5">
