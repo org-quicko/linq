@@ -155,6 +155,27 @@ describe("the QR codes API", () => {
       )
     })
 
+    test("a rename leaves custom colours and pattern alone", async () => {
+      const link = await h.createLink(editor.key, domain)
+      const created = await (
+        await h.post("/api/v1/qr-codes", editor.key, {
+          link_id: link.id,
+          dot_color: "#112233",
+          bg_color: "#eeeeee",
+          pattern: "rounded",
+        })
+      ).json()
+
+      const res = await h.patch(`/api/v1/qr-codes/${created.id}`, editor.key, { name: "Renamed" })
+      expect(res.status).toBe(200)
+      expect(await res.json()).toMatchObject({
+        name: "Renamed",
+        dot_color: "#112233",
+        bg_color: "#eeeeee",
+        pattern: "rounded",
+      })
+    })
+
     test("link_id in the body is a 400, and the row keeps pointing at the original link", async () => {
       const link = await h.createLink(editor.key, domain)
       const other = await h.createLink(editor.key, domain)
