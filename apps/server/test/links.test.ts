@@ -412,6 +412,9 @@ describe("GET /api/v1/links", () => {
     const scoped = await h.createDomain("updated.test")
     const first = await h.createLink(editor.key, scoped, { slug: "first" })
     const second = await h.createLink(editor.key, scoped, { slug: "second" })
+    // updated_at has millisecond resolution; without a gap the PATCH can land in
+    // the same millisecond as the second insert, tie, and flip the order.
+    await Bun.sleep(5)
     await h.patch(`/api/v1/links/${first.id}`, editor.key, { name: "touched last" })
 
     const res = await h.request(`/api/v1/links?domain_id=${scoped}&sort=updated_at&order=desc`, {
