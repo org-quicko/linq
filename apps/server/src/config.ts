@@ -16,6 +16,16 @@ const clientBasePathSchema = z
     return first === "home" || !RESERVED_SLUGS.has(first)
   }, "first segment conflicts with a server route")
 
+/** One exact browser origin: scheme, host and optional port, nothing else. */
+const originSchema = z.string().refine((value) => {
+  try {
+    const url = new URL(value)
+    return (url.protocol === "http:" || url.protocol === "https:") && url.origin === value
+  } catch {
+    return false
+  }
+}, "must be an http(s) origin such as https://inspector.example.com, with no path or trailing slash")
+
 const postgresSchemaSchema = z
   .string()
   .regex(/^[a-z_][a-z0-9_]{0,62}$/, "must be a lowercase PostgreSQL identifier")
@@ -91,6 +101,22 @@ const schema = z
      */
     // Disabled by default: enabling this is an explicit trust in the deployment's egress policy.
     LINQ_FETCH_LINK_METADATA: z.enum(["true", "false"]).default("false"),
+    /**
+     * Browser origins allowed to call `/api/mcp`, comma-separated. A request
+     * with no `Origin` header (every native MCP client) is always allowed; one
+     * from any other origin is refused 403, the MCP transport's DNS-rebinding
+     * guard. Empty by default. See resources/docs/adr/0023.
+     */
+    LINQ_MCP_ALLOWED_ORIGINS: z
+      .string()
+      .default("")
+      .transform((list) =>
+        list
+          .split(",")
+          .map((origin) => origin.trim())
+          .filter(Boolean),
+      )
+      .pipe(z.array(originSchema)),
   })
   // Naming redis without somewhere to reach it is the one combination that
   // cannot be resolved by a default, so it is rejected rather than guessed at.

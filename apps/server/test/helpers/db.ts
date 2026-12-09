@@ -42,4 +42,5 @@ export const testConfig: Config = {
   LINQ_CADDY_ADMIN_URL: undefined,
   LINQ_CADDY_UPSTREAM: undefined,
   LINQ_FETCH_LINK_METADATA: "true",
+  LINQ_MCP_ALLOWED_ORIGINS: [],
 }

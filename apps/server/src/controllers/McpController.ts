@@ -1,0 +1,101 @@
+import { JSON_RPC_ERROR, MCP_PROTOCOL_VERSIONS } from "@linq/shared"
+import type { Context } from "hono"
+import { HttpError, Log, Logger } from "../libs/index.ts"
+import type { McpService } from "../services/index.ts"
+import { JsonRpcUtil } from "../utils/index.ts"
+
+/**
+ * HTTP layer for `/api/mcp`: MCP's Streamable HTTP transport, stateless and
+ * JSON-only. One JSON-RPC message per POST: a request is answered with its
+ * reply, a notification or a client's response is accepted with an empty 202
+ * and never acted on. No session id, no event stream. The Origin check,
+ * authentication and the per-key rate limit have run before this; `McpService`
+ * answers the request itself. See resources/docs/adr/0023.
+ */
+export class McpController {
+  /**
+   * @param mcpService - Answers one MCP request.
+   */
+  constructor(private readonly mcpService: McpService) {}
+
+  /**
+   * POST /api/mcp
+   * Receives one JSON-RPC message.
+   *
+   * @param c - Hono request context; expects a JSON-RPC message as the body.
+   * @returns The JSON-RPC reply (200), an empty 202 for a notification or
+   *   response, or a JSON-RPC error with status 400.
+   */
+  @Log("mcpController.handle")
+  handle = async (c: Context) => {
+    const version = c.req.header("mcp-protocol-version")
+    if (version !== undefined && !McpController.speaks(version))
+      return McpController.badRequest(c, `unsupported MCP-Protocol-Version: ${version}`)
+
+    let body: unknown
+    try {
+      body = await c.req.json()
+    } catch {
+      return c.json(
+        JsonRpcUtil.error(undefined, JSON_RPC_ERROR.parseError, "the body is not JSON"),
+        400,
+      )
+    }
+    if (Array.isArray(body))
+      return McpController.badRequest(c, "batches are not supported: POST one message at a time")
+
+    const message = JsonRpcUtil.classify(body)
+    if (message.kind === "invalid")
+      return c.json(
+        JsonRpcUtil.error(message.id, JSON_RPC_ERROR.invalidRequest, message.message),
+        400,
+      )
+    if (message.kind !== "request") return c.body(null, 202)
+
+    // A stateless server has no negotiated revision to fall back on, and linq
+    // speaks none of the revisions a missing header would imply.
+    if (version === undefined && message.request.method !== "initialize")
+      return McpController.badRequest(c, "MCP-Protocol-Version header is required after initialize")
+
+    const reply = await this.mcpService.handle(message.request, {
+      principal: c.var.principal,
+      authorization: c.req.header("authorization"),
+      apiKey: c.req.header("x-api-key"),
+      requestId: McpController.requestId(),
+    })
+    return c.json(reply)
+  }
+
+  /**
+   * GET and DELETE /api/mcp
+   * There is no event stream to open and no session to end.
+   *
+   * @param c - Hono request context.
+   * @returns 405 with `Allow: POST`.
+   */
+  @Log("mcpController.methodNotAllowed")
+  methodNotAllowed = async (c: Context) =>
+    c.json(
+      new HttpError(
+        "method_not_allowed",
+        "/api/mcp is stateless: POST every message. There is no event stream and no session.",
+      ).body,
+      405,
+      { allow: "POST" },
+    )
+
+  /** A transport-level refusal: HTTP 400 carrying a JSON-RPC error with no id. */
+  private static badRequest(c: Context, message: string) {
+    return c.json(JsonRpcUtil.error(undefined, JSON_RPC_ERROR.invalidRequest, message), 400)
+  }
+
+  private static speaks(version: string): boolean {
+    return (MCP_PROTOCOL_VERSIONS as readonly string[]).includes(version)
+  }
+
+  /** This request's id, as `requestLogger` bound it, so the dispatched route logs under it too. */
+  private static requestId(): string | undefined {
+    const reqId = Logger.forRequest().bindings().reqId
+    return typeof reqId === "string" ? reqId : undefined
+  }
+}
