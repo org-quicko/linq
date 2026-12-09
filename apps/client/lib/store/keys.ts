@@ -1,5 +1,6 @@
 import type { ApiKey, ApiKeyCreated, ApiKeySummary, KeyPreset, Page } from "@linq/shared"
 import { qs } from "../api"
+import type { Server } from "../servers"
 import { apiSlice } from "./api"
 
 /** The calling key. There is no user behind it — see resources/docs/adr/0011. */
@@ -25,9 +26,10 @@ export const keysApi = apiSlice.injectEndpoints({
 
     mintKey: build.mutation<
       ApiKeyCreated,
-      { name: string; preset: KeyPreset; expires_at?: string | null }
+      // `server` pins the mint to one saved server rather than whichever is active.
+      { name: string; preset: KeyPreset; expires_at?: string | null; server?: Server }
     >({
-      query: (body) => ({ path: "/v1/keys", method: "POST", body }),
+      query: ({ server, ...body }) => ({ path: "/v1/keys", method: "POST", body, server }),
       invalidatesTags: [{ type: "Key", id: "LIST" }],
     }),
 

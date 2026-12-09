@@ -1,5 +1,5 @@
 import { appUrl } from "./base-path"
-import { activeServer, apiBase, disconnect } from "./servers"
+import { activeServer, apiBase, disconnect, type Server } from "./servers"
 
 /**
  * Where a disconnected visitor lands. Spelled through `appUrl` because the
@@ -22,15 +22,20 @@ export class ApiError extends Error {
 }
 
 /**
- * Calls the API of whichever server is connected, with its key attached.
+ * Calls the API of whichever server is connected, with its key attached, or
+ * of `init.server` when the caller is bound to one particular server (a key
+ * minted for that server's setup must never be minted on another).
  *
  * A 401 means that server's key was revoked, expired, or its user was disabled,
  * and there is no refresh flow to attempt. The connection is dropped, but the
  * record is kept: the URL the user typed is still good, only the key is not, so
  * throwing it away would make them retype something that was never wrong.
  */
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const server = activeServer()
+export async function api<T>(
+  path: string,
+  { server: bound, ...init }: RequestInit & { server?: Server } = {},
+): Promise<T> {
+  const server = bound ?? activeServer()
   // No connection means no address to call: there is no origin this build can
   // assume. Treated like a 401, because the outcome for the reader is the same.
   if (!server) {

@@ -39,7 +39,7 @@ export function mcpEndpoint(apiUrl: string): string {
  * http to anything but this machine.
  */
 export function isCleartextEndpoint(endpoint: string): boolean {
-  return endpoint.startsWith("http://") && !isLocalEndpoint(endpoint)
+  return isPlainHttp(endpoint) && !isLocalEndpoint(endpoint)
 }
 
 /** Whether the endpoint is on this machine, where only a local process can reach it. */
@@ -102,7 +102,7 @@ export function claudeDesktopJson(c: AgentConnection): string {
   const header = "Authorization:${LINQ_AUTH_HEADER}"
   const args = ["-y", "mcp-remote", c.endpoint, "--header", header]
   // Plain http only to this machine: anywhere else it would send the key in clear text.
-  if (c.endpoint.startsWith("http://") && isLocalEndpoint(c.endpoint)) args.push("--allow-http")
+  if (isPlainHttp(c.endpoint) && isLocalEndpoint(c.endpoint)) args.push("--allow-http")
   return json({
     mcpServers: {
       [c.name]: { command: "npx", args, env: { LINQ_AUTH_HEADER: `Bearer ${c.key}` } },
@@ -158,6 +158,15 @@ export function agentAbilities(claims: readonly Claim[]): AgentAbilities {
 /** A first request that exercises reading, whatever the key may do. */
 export const TRY_PROMPT =
   "Using linq: who am I, which domains can I create short links on, and which are my five most visited links?"
+
+/** The scheme as a URL reads it, so `HTTP://` counts too. */
+function isPlainHttp(endpoint: string): boolean {
+  try {
+    return new URL(endpoint).protocol === "http:"
+  } catch {
+    return false
+  }
+}
 
 function cursorServer(c: AgentConnection) {
   return { url: c.endpoint, headers: { Authorization: `Bearer ${c.key}` } }

@@ -36,6 +36,7 @@ describe("the endpoint", () => {
 
   test("knows when a key would cross the network in clear text", () => {
     expect(isCleartextEndpoint("http://links.example.com/api/mcp")).toBe(true)
+    expect(isCleartextEndpoint("HTTP://links.example.com/api/mcp")).toBe(true)
     expect(isCleartextEndpoint("http://localhost:3000/api/mcp")).toBe(false)
     expect(isCleartextEndpoint(c.endpoint)).toBe(false)
   })

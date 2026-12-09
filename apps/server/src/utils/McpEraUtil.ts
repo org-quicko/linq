@@ -28,7 +28,10 @@ export class McpEraUtil {
    */
   static eraOf(request: JsonRpcRequest, headerVersion: string | undefined): McpEra {
     if (request.method === "initialize") return "legacy"
-    if (McpEraUtil.meta(request)?.[MCP_META.protocolVersion] !== undefined) return "modern"
+    const metaVersion = McpEraUtil.meta(request)?.[MCP_META.protocolVersion]
+    // A legacy revision named in `_meta` is served under its own rules, so the
+    // revisions a -32022 advertises are all ones a client can actually use.
+    if (metaVersion !== undefined) return McpEraUtil.isLegacy(metaVersion) ? "legacy" : "modern"
     return headerVersion !== undefined && McpEraUtil.isModern(headerVersion) ? "modern" : "legacy"
   }
 
@@ -83,7 +86,9 @@ export class McpEraUtil {
     kind: "notification" | "response",
     headerVersion: string | undefined,
   ): JsonRpcError | null {
-    if (headerVersion === undefined) return null
+    // A response, like a request, comes after initialize, so it carries the
+    // revision; linq is stateless and has no negotiated one to assume.
+    if (headerVersion === undefined) return kind === "response" ? McpEraUtil.headerRequired() : null
     if (!(MCP_PROTOCOL_VERSIONS as readonly string[]).includes(headerVersion))
       return McpEraUtil.unsupported(headerVersion)
     if (kind === "response" && McpEraUtil.isModern(headerVersion))
@@ -108,7 +113,10 @@ export class McpEraUtil {
     const base64 = encoded[1] ?? ""
     if (base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) return undefined
     try {
-      return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(base64, "base64"))
+      // ignoreBOM keeps a leading U+FEFF, so a name that differs by one never matches.
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+        Buffer.from(base64, "base64"),
+      )
     } catch {
       return undefined
     }
@@ -121,12 +129,11 @@ export class McpEraUtil {
     if (request.method === "initialize") return null
     // Stateless, linq has no negotiated revision to fall back on, and the one a
     // missing header implies (2025-03-26) is one it does not speak.
-    if (headers.protocolVersion === undefined)
-      return {
-        code: JSON_RPC_ERROR.invalidRequest,
-        message: "MCP-Protocol-Version header is required after initialize",
-      }
-    if (!(MCP_LEGACY_PROTOCOL_VERSIONS as readonly string[]).includes(headers.protocolVersion))
+    if (headers.protocolVersion === undefined) return McpEraUtil.headerRequired()
+    const metaVersion = McpEraUtil.meta(request)?.[MCP_META.protocolVersion]
+    if (metaVersion !== undefined && metaVersion !== headers.protocolVersion)
+      return McpEraUtil.mismatch("MCP-Protocol-Version", `_meta "${MCP_META.protocolVersion}"`)
+    if (!McpEraUtil.isLegacy(headers.protocolVersion))
       return McpEraUtil.unsupported(headers.protocolVersion)
     return null
   }
@@ -180,6 +187,17 @@ export class McpEraUtil {
     return McpEraUtil.isObject(params) && McpEraUtil.isObject(params._meta)
       ? params._meta
       : undefined
+  }
+
+  private static headerRequired(): JsonRpcError {
+    return {
+      code: JSON_RPC_ERROR.invalidRequest,
+      message: "MCP-Protocol-Version header is required after initialize",
+    }
+  }
+
+  private static isLegacy(version: unknown): boolean {
+    return (MCP_LEGACY_PROTOCOL_VERSIONS as readonly unknown[]).includes(version)
   }
 
   private static isModern(version: string): boolean {

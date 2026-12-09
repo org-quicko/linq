@@ -10,7 +10,6 @@ import {
 } from "@linq/shared"
 import { Check, ExternalLink, Eye, EyeOff, Minus, Plus, TriangleAlert } from "lucide-react"
 import { type ReactNode, useEffect, useState } from "react"
-import { toast } from "sonner"
 import { CopyButton, Field, Picker } from "@/components/common"
 import { TabShell } from "@/components/patterns"
 import { Button } from "@/components/ui/button"
@@ -69,15 +68,22 @@ export function AgentSetup({ actor }: { actor: Actor }) {
   /** The claims of a key minted here, so its abilities can be shown; unknown for a pasted one. */
   const [otherClaims, setOtherClaims] = useState<readonly Claim[] | null>(null)
   const [reveal, setReveal] = useState(false)
+  /** Another tab made a different server active; this page stays on its own. */
+  const [switchedAway, setSwitchedAway] = useState(false)
 
-  // Storage is a browser-only thing, so this waits for the client. Switching
-  // server in another tab reloads this one: every setup here pairs one server's
-  // endpoint with that server's key, and a stale pairing would hand one
-  // server's key to another.
+  // Storage is a browser-only thing, so this waits for the client. The server
+  // read here is the one this page sets up, for its whole life: every setup
+  // pairs its endpoint with its key, and a key is minted on it explicitly. A
+  // switch in another tab is only reported, never followed, so it can neither
+  // mix two servers nor throw away a key minted here and not yet copied.
   useEffect(() => {
-    setServer(activeServer())
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key.startsWith("linq.")) window.location.reload()
+    const shown = activeServer()
+    setServer(shown)
+    const onStorage = () => {
+      const now = activeServer()
+      setSwitchedAway(
+        now?.id !== shown?.id || now?.apiUrl !== shown?.apiUrl || now?.apiKey !== shown?.apiKey,
+      )
     }
     window.addEventListener("storage", onStorage)
     return () => window.removeEventListener("storage", onStorage)
@@ -109,6 +115,13 @@ export function AgentSetup({ actor }: { actor: Actor }) {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
+          {switchedAway ? (
+            <p className="rounded-lg border p-3 text-sm text-muted-foreground">
+              Another tab switched to a different server. This page still sets up{" "}
+              <span className="font-medium text-foreground">{server.name}</span>; reload it to set
+              up the other one.
+            </p>
+          ) : null}
           <Field label="MCP endpoint">
             <div className="flex items-center gap-2 rounded-lg border bg-muted px-3 py-2">
               <code className="flex-1 break-all font-mono text-xs">{endpoint}</code>
@@ -156,11 +169,7 @@ export function AgentSetup({ actor }: { actor: Actor }) {
                 />
               </Field>
               {PermissionUtil.can.manageKeys(actor) ? (
-                <MintAgentKey
-                  serverId={server.id}
-                  agentName={connection.name}
-                  onMinted={adoptMinted}
-                />
+                <MintAgentKey server={server} agentName={connection.name} onMinted={adoptMinted} />
               ) : null}
             </div>
           ) : null}
@@ -396,16 +405,16 @@ function Capabilities({ claims }: { claims: readonly Claim[] | null }) {
 
 /**
  * Mints a key for the agent alone, so it never carries this connection's own
- * access. Only on the server this page shows: the request goes to whichever
- * server is active, so a switch in another tab must stop it rather than mint a
- * key on one server for a setup that points at another.
+ * access. The request is bound to the server this page sets up, never to
+ * whichever happens to be active, so a key is always minted on the server its
+ * setup points at.
  */
 function MintAgentKey({
-  serverId,
+  server,
   agentName,
   onMinted,
 }: {
-  serverId: string
+  server: Server
   agentName: string
   onMinted: (secret: string, preset: KeyPreset) => void
 }) {
@@ -428,17 +437,13 @@ function MintAgentKey({
         variant="outline"
         className="mb-6 cursor-pointer"
         disabled={saving}
-        onClick={() => {
-          if (activeServer()?.id !== serverId) {
-            toast.error("The active server changed in another tab. Reload this page first.")
-            return
-          }
-          run(() => mintKey({ name: `AI agent (${agentName})`, preset }).unwrap(), {
+        onClick={() =>
+          run(() => mintKey({ name: `AI agent (${agentName})`, preset, server }).unwrap(), {
             success: "Key created for the agent.",
             fallback: "Could not create a key.",
             onSuccess: (created) => onMinted(created.secret, preset),
           })
-        }}
+        }
       >
         <Plus className="size-3.5" />
         Create key

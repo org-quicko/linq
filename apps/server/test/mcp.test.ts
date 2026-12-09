@@ -285,6 +285,18 @@ describe("transport", () => {
     expect((await modernResponse.json()).error.code).toBe(-32600)
 
     expect((await rpc(h, editor.key, notify, { version: "2026-07-28" })).status).toBe(202)
+
+    // A response comes after initialize, so, like a request, it must name its revision.
+    const headerless = await rpc(
+      h,
+      editor.key,
+      { jsonrpc: "2.0", id: 9, result: {} },
+      {
+        version: null,
+      },
+    )
+    expect(headerless.status).toBe(400)
+    expect((await headerless.json()).error.code).toBe(-32600)
   })
 
   test("a body over 1 MB is a 413", async () => {
@@ -625,16 +637,15 @@ describe("tools/call", () => {
   })
 
   test("list_tags and get_analytics_breakdown are bounded", async () => {
-    // Its own data, so it holds when run alone.
-    await h.createLink(editor.key, domain, { tags: ["bounded-top", "bounded-low"] })
-    await h.createLink(editor.key, domain, { tags: ["bounded-top"] })
-    const all = (await call(h, viewer.key, "list_tags", { limit: 1000 })).result.structuredContent
-    const top = all.data.find((t: { tag: string }) => t.tag === "bounded-top")
-    expect(top.count).toBeGreaterThan(
-      all.data.find((t: { tag: string }) => t.tag === "bounded-low").count,
-    )
-    const one = (await call(h, viewer.key, "list_tags", { limit: 1 })).result.structuredContent
-    expect(one.data).toEqual([all.data[0]])
+    // Tags are counted instance-wide, so this needs a database of its own; the
+    // expected winner is fixed here, not read back from the endpoint under test.
+    const ht = await createHarness()
+    const tagEditor = await ht.actor("editor")
+    const tagDomain = await ht.createDomain("bounded.test")
+    await ht.createLink(tagEditor.key, tagDomain, { tags: ["bounded-low", "bounded-top"] })
+    await ht.createLink(tagEditor.key, tagDomain, { tags: ["bounded-top"] })
+    const one = (await call(ht, tagEditor.key, "list_tags", { limit: 1 })).result.structuredContent
+    expect(one.data).toEqual([{ tag: "bounded-top", count: 2 }])
 
     await h.recordVisits(null, domain, { human: 1 }, { referer: "one.test" })
     await h.recordVisits(null, domain, { human: 2 }, { referer: "two.test" })
@@ -910,6 +921,17 @@ describe("modern era (2026-07-28)", () => {
       // Malformed base64, and base64 of bytes that are not UTF-8.
       ["tools/call", create, { headers: { "mcp-name": "=?base64?Y3Jl*XRlX2xpbms=?=" } }, -32020],
       ["tools/call", create, { headers: { "mcp-name": "=?base64?/w==?=" } }, -32020],
+      // A leading byte-order mark is a different name, never stripped into a match.
+      [
+        "tools/call",
+        create,
+        {
+          headers: {
+            "mcp-name": `=?base64?${Buffer.from("\uFEFFcreate_link").toString("base64")}?=`,
+          },
+        },
+        -32020,
+      ],
     ]
     for (const [method, params, options, code] of cases) {
       const res = await modern(editor.key, method, params, options)
@@ -920,6 +942,22 @@ describe("modern era (2026-07-28)", () => {
         expect(body.error.data.supported).toEqual(["2026-07-28", "2025-11-25", "2025-06-18"])
     }
     expect(await linkCount(h)).toBe(before)
+  })
+
+  test("a legacy revision named in _meta is served the legacy way, so -32022's list holds", async () => {
+    const res = await modern(
+      viewer.key,
+      "tools/list",
+      {},
+      {
+        meta: { [MCP_META.protocolVersion]: "2025-11-25" },
+        headers: { "mcp-protocol-version": "2025-11-25" },
+      },
+    )
+    expect(res.status).toBe(200)
+    const { result } = await res.json()
+    expect(result.tools.length).toBeGreaterThan(0)
+    expect(result.resultType).toBeUndefined()
   })
 
   test("legacy methods are gone, and errors carry an HTTP status", async () => {

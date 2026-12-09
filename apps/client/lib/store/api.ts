@@ -1,6 +1,7 @@
 import type { BaseQueryFn } from "@reduxjs/toolkit/query/react"
 import { createApi } from "@reduxjs/toolkit/query/react"
 import { ApiError, api } from "../api"
+import type { Server } from "../servers"
 
 /**
  * Adapts the existing `api()` fetch wrapper to RTK Query's `baseQuery` shape,
@@ -8,14 +9,15 @@ import { ApiError, api } from "../api"
  * of being reimplemented here.
  */
 const baseQuery: BaseQueryFn<
-  { path: string; method?: string; body?: unknown },
+  /** `server` binds the call to one saved server instead of the active one. */
+  { path: string; method?: string; body?: unknown; server?: Server },
   unknown,
-  { status: number; code: string; message: string }
-> = async ({ path, method, body }) => {
+  { status: number; code: string; message: string }> = async ({ path, method, body, server }) => {
   try {
     const data = await api(path, {
       method,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      server,
     })
     // A 204 response resolves `data` to `undefined`; RTK Query requires the
     // `data` key itself to be present and not `undefined` to accept the result.
