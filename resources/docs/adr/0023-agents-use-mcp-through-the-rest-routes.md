@@ -104,8 +104,11 @@ MCP message costs one unit, and a tool call one more at the route it reaches.
   `/analytics/breakdown` gained an optional `limit` so the tools that read
   them are bounded.
 - MCP resources, prompts, sessions and OAuth are not implemented. A browser
-  client (an Inspector) needs its origin listed. A stdio bridge and a "connect
-  an assistant" page in the Client UI are possible follow-ups, not part of
-  this decision.
+  client (an Inspector) needs its origin listed. A stdio bridge is a possible
+  follow-up.
+- The Client UI's Settings → AI agents builds each client's setup from the
+  saved connection, in the browser, and stores nothing. Because the key is
+  the principal, the page makes choosing it explicit: this connection's own,
+  a pasted one, or one minted there for the agent alone.
 - The official SDK is a dev dependency only, for an interop test; nothing at
   runtime depends on it.

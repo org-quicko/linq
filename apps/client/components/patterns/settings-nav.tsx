@@ -2,7 +2,7 @@
 
 import type { Actor } from "@linq/shared"
 import { cn } from "cn"
-import { Globe, KeyRound } from "lucide-react"
+import { Bot, Globe, KeyRound } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import type { ReactNode } from "react"
@@ -17,6 +17,8 @@ type SettingsItem = {
 const ITEMS: SettingsItem[] = [
   { href: "/settings/domains/", label: "Domains", icon: Globe, visible: () => true },
   { href: "/settings/keys/", label: "Keys", icon: KeyRound, visible: () => true },
+  // Any key may connect an agent; what the agent can do follows that key's claims.
+  { href: "/settings/agents/", label: "AI agents", icon: Bot, visible: () => true },
 ]
 
 /**

@@ -1,0 +1,109 @@
+import { describe, expect, test } from "bun:test"
+import {
+  type AgentConnection,
+  claudeCodeCommand,
+  claudeDesktopJson,
+  codexToml,
+  cursorInstallUrl,
+  cursorJson,
+  isAgentName,
+  isLocalEndpoint,
+  maskKey,
+  mcpEndpoint,
+  mcpServersJson,
+} from "../lib/agents.ts"
+
+const c: AgentConnection = {
+  name: "linq",
+  endpoint: "https://links.example.com/api/mcp",
+  key: "linq_secret123",
+}
+
+describe("the endpoint", () => {
+  test("is the saved origin plus /api/mcp", () => {
+    expect(mcpEndpoint("https://links.example.com")).toBe("https://links.example.com/api/mcp")
+    expect(mcpEndpoint("http://localhost:3000/")).toBe("http://localhost:3000/api/mcp")
+  })
+
+  test("knows a loopback host", () => {
+    expect(isLocalEndpoint("http://localhost:3000/api/mcp")).toBe(true)
+    expect(isLocalEndpoint("http://127.0.0.1:3000/api/mcp")).toBe(true)
+    expect(isLocalEndpoint(c.endpoint)).toBe(false)
+  })
+})
+
+test("a name must stand unquoted in every client", () => {
+  expect(isAgentName("linq")).toBe(true)
+  expect(isAgentName("linq-prod_2")).toBe(true)
+  for (const bad of ["", "Linq", "linq prod", "-linq", "linq.prod", "a".repeat(65)])
+    expect(isAgentName(bad)).toBe(false)
+})
+
+test("a masked key keeps only its recognisable prefix", () => {
+  expect(maskKey("linq_wmU98gk3qj663W")).toBe("linq_wmU9…")
+  expect(maskKey("short")).toBe("…")
+})
+
+describe("Claude Code", () => {
+  test("replaces a same-named user-scope server, then adds this one", () => {
+    expect(claudeCodeCommand(c, "posix")).toBe(
+      "claude mcp remove --scope user linq 2>/dev/null; claude mcp add --transport http --scope user linq 'https://links.example.com/api/mcp' --header 'Authorization: Bearer linq_secret123'",
+    )
+  })
+
+  test("quotes for each shell", () => {
+    const quoted = { ...c, endpoint: "https://x.example/it's/api/mcp" }
+    expect(claudeCodeCommand(quoted, "posix")).toContain(`'https://x.example/it'"'"'s/api/mcp'`)
+    const ps = claudeCodeCommand(quoted, "powershell")
+    expect(ps).toContain("'https://x.example/it''s/api/mcp'")
+    expect(ps).toContain("2>$null")
+  })
+})
+
+test("Codex gets one TOML table", () => {
+  expect(codexToml(c)).toBe(
+    '[mcp_servers.linq]\nurl = "https://links.example.com/api/mcp"\nhttp_headers = { Authorization = "Bearer linq_secret123" }',
+  )
+})
+
+describe("Cursor", () => {
+  test("the JSON and the install link carry the same entry", () => {
+    const entry = JSON.parse(cursorJson(c)).mcpServers.linq
+    expect(entry).toEqual({ url: c.endpoint, headers: { Authorization: "Bearer linq_secret123" } })
+
+    const url = new URL(cursorInstallUrl(c))
+    expect(url.protocol).toBe("cursor:")
+    expect(url.searchParams.get("name")).toBe("linq")
+    expect(JSON.parse(atob(url.searchParams.get("config") ?? ""))).toEqual(entry)
+  })
+})
+
+describe("Claude Desktop", () => {
+  test("bridges through mcp-remote with the key in the environment", () => {
+    const entry = JSON.parse(claudeDesktopJson(c)).mcpServers.linq
+    expect(entry.command).toBe("npx")
+    expect(entry.args).toEqual([
+      "-y",
+      "mcp-remote",
+      c.endpoint,
+      "--header",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the literal placeholder mcp-remote fills from `env`
+      "Authorization:${LINQ_AUTH_HEADER}",
+    ])
+    expect(entry.env).toEqual({ LINQ_AUTH_HEADER: "Bearer linq_secret123" })
+    expect(JSON.stringify(entry.args)).not.toContain("linq_secret123")
+  })
+
+  test("allows plain http only when the endpoint is http", () => {
+    const local = { ...c, endpoint: "http://localhost:3000/api/mcp" }
+    expect(JSON.parse(claudeDesktopJson(local)).mcpServers.linq.args).toContain("--allow-http")
+  })
+})
+
+test("the common mcpServers shape is a typed http server", () => {
+  expect(JSON.parse(mcpServersJson(c))).toEqual({
+    mcpServers: {
+      linq: { type: "http", url: c.endpoint, headers: { Authorization: "Bearer linq_secret123" } },
+    },
+  })
+})

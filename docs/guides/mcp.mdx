@@ -10,7 +10,17 @@ linq speaks the Model Context Protocol (MCP) at `POST /api/mcp`, using the same 
   Mint a dedicated key for each agent, with the narrowest preset that does the job: `bun run key:create --name claude --preset viewer` gives an agent your analytics and links to read but nothing to change.
 </Tip>
 
-## Connect a client
+## Connect from the Client UI
+
+**Settings → AI agents** builds the setup for you from the server you're connected to:
+
+1. Pick the key the agent uses: your connection's own, one you paste, or (with key-management access) a new key created right there for the agent, with its own preset. The page shows what that key lets the agent do.
+2. Pick your client (Claude Code, Codex, Cursor, Claude Desktop, or any other) and copy its command or config. Cursor also gets an **Add to Cursor** button.
+3. Ask the agent the suggested first question to check it works.
+
+The key is masked on screen until you click **Show key**; **Copy** always copies the real one. Nothing is stored: the setup is built in your browser from the saved connection.
+
+## Connect a client by hand
 
 Send the key as `Authorization: Bearer <key>` to `https://<your-linq>/api/mcp`.
 

@@ -108,11 +108,12 @@ apps/server/src/
 
 | Path | What it holds |
 |------|----------------|
-| `app/` | Next.js App Router pages, one directory per route: `overview/`, `links/` (+ `new/`, `detail/`, `trash/`), `domains/` (+ `trash/`), `orphans/`, `visits/`, `analytics/`, `archives/`, `settings/` (+ `domains/`, `keys/`), `dev/components/` (a component playground) |
-| `components/` | Feature components (`link-form-dialog.tsx`, `rules-editor.tsx`, `qr-form-dialog.tsx`, `server-switcher.tsx`, `server-form.tsx`, …); `patterns/` for reusable page-building blocks (`row-card`, `stat-card`, `page-header`, `empty-state`, `domain-picker`, …); `ui/` for the shadcn-derived primitives |
+| `app/` | Next.js App Router pages, one directory per route: `overview/`, `links/` (+ `new/`, `detail/`, `trash/`), `domains/` (+ `trash/`), `orphans/`, `visits/`, `analytics/`, `archives/`, `settings/` (+ `domains/`, `keys/`, `agents/`: connect an MCP client), `dev/components/` (a component playground) |
+| `components/` | Feature components (`link-form-dialog.tsx`, `rules-editor.tsx`, `qr-form-dialog.tsx`, `server-switcher.tsx`, `server-form.tsx`, `agent-setup.tsx`, …); `patterns/` for reusable page-building blocks (`row-card`, `stat-card`, `page-header`, `empty-state`, `domain-picker`, …); `ui/` for the shadcn-derived primitives |
 | `lib/api.ts` | The one fetch call site — attaches the active server's key, normalizes a 401 into "disconnect and redirect" |
 | `lib/servers.ts` | The saved-servers `localStorage` model: list, active, probe (health + `/me` check before saving), legacy single-key migration. See `resources/docs/adr/0006` |
 | `lib/store/` | Redux Toolkit: `index.ts` wires the store, `api.ts` the RTK Query base, one file per resource (`domains.ts`, `links.ts`, `keys.ts`, `qr-codes.ts`, `stats.ts`) |
+| `lib/agents.ts` | The per-client MCP setup (Claude Code command, Codex TOML, Cursor JSON and install link, Claude Desktop `mcp-remote` config) built from the saved server; never stored |
 | `lib/hooks.ts`, `lib/qr.ts`, `lib/base-path.ts`, `lib/utils.ts` | Shared client-only helpers — hooks, QR rendering, the build-time base-path prefixer for `next/link`-bypassing redirects, misc |
 | `test/` | Client-side unit tests, mirroring `lib/` |
 
