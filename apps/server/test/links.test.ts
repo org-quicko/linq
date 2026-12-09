@@ -516,6 +516,10 @@ describe("GET /api/v1/tags", () => {
       { tag: "shared", count: 2 },
       { tag: "solo", count: 1 },
     ])
+
+    const top = await (await fresh.request("/api/v1/tags?limit=1", { key: owner.key })).json()
+    expect(top).toEqual([{ tag: "shared", count: 2 }])
+    expect((await fresh.request("/api/v1/tags?limit=0", { key: owner.key })).status).toBe(400)
   })
 })
 

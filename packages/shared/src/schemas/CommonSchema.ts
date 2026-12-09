@@ -64,3 +64,7 @@ export function csvList<T extends z.ZodType>(item: T) {
 }
 
 export const resourceStatusSchema = z.enum(RESOURCE_STATUSES)
+
+/** An optional cap on a ranked list that is otherwise returned whole.
+ *  Absent keeps the whole list. */
+export const listLimitSchema = z.coerce.number().int().min(1).max(1000).optional()

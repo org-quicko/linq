@@ -1,6 +1,7 @@
 import { z } from "zod"
 import {
   csvList,
+  listLimitSchema,
   paginationSchema,
   resourceStatusSchema,
   slugSchema,
@@ -77,3 +78,6 @@ export const linkListQuerySchema = paginationSchema.extend({
 export const linkCountQuerySchema = z.object({
   status: z.enum(["active", "archived", "all"]).default("active"),
 })
+
+/** `GET /tags`: the busiest `limit` tags, or every tag when absent. */
+export const tagListQuerySchema = z.object({ limit: listLimitSchema })

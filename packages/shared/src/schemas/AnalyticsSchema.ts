@@ -6,7 +6,7 @@ import {
   MAX_RANGE_DAYS,
   NOT_RECORDED,
 } from "../constants/index.ts"
-import { csvList, platformSchema, uuidSchema } from "./CommonSchema.ts"
+import { csvList, listLimitSchema, platformSchema, uuidSchema } from "./CommonSchema.ts"
 
 const filterValue = z
   .string()
@@ -84,5 +84,10 @@ export const analyticsTimeseriesQuerySchema = withWindowRules(
   z.object({ ...analyticsQueryShape, granularity: z.enum(ANALYTICS_GRANULARITIES).default("day") }),
 )
 export const analyticsBreakdownQuerySchema = withWindowRules(
-  z.object({ ...analyticsQueryShape, dimension: z.enum(ANALYTICS_DIMENSIONS) }),
+  z.object({
+    ...analyticsQueryShape,
+    dimension: z.enum(ANALYTICS_DIMENSIONS),
+    /** The busiest `limit` values; absent returns every value. */
+    limit: listLimitSchema,
+  }),
 )

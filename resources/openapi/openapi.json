@@ -1322,6 +1322,9 @@
           },
           {
             "$ref": "#/components/parameters/AnalyticsDeviceType"
+          },
+          {
+            "$ref": "#/components/parameters/ListLimit"
           }
         ],
         "responses": {
@@ -1472,6 +1475,11 @@
         "operationId": "listTags",
         "summary": "Tags in use, with counts",
         "description": "Counted over active links on every request, so a tag no active link carries is absent.\nBusiest first, then alphabetical.\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ListLimit"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Every tag carried by at least one active link.",
@@ -1886,6 +1894,16 @@
           "type": "integer",
           "minimum": 0,
           "default": 0
+        }
+      },
+      "ListLimit": {
+        "name": "limit",
+        "in": "query",
+        "description": "Keep only the busiest this many entries. Omitted, the whole list is returned.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
         }
       },
       "AnalyticsFrom": {
