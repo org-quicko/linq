@@ -15,13 +15,21 @@ import {
 import type { Config } from "./config.ts"
 import type { Db } from "./db/index.ts"
 import { HttpError, Logger } from "./libs/index.ts"
-import { authenticate, limitByKey, requestLogger } from "./middleware/index.ts"
+import { McpToolCatalog, McpToolRunner } from "./mcp/index.ts"
+import {
+  authenticate,
+  bearerChallenge,
+  limitByKey,
+  mcpOrigin,
+  requestLogger,
+} from "./middleware/index.ts"
 import {
   analyticsRoutes,
   domainRoutes,
   keyRoutes,
   linkRoutes,
   llmsRoutes,
+  mcpRoutes,
   mountAdmin,
   qrCodeRoutes,
   redirectRoutes,
@@ -33,6 +41,7 @@ import {
   DomainService,
   LinkService,
   LlmsService,
+  McpService,
   QrCodeService,
   RedirectService,
   VisitService,
@@ -85,6 +94,16 @@ export function createApp({
   const analyticsService = new AnalyticsService(db)
   const redirectService = new RedirectService(db, safeCache)
   const llmsService = new LlmsService(db, safeCache)
+  // A tool call is dispatched back through this same app, so its REST route
+  // decides it exactly as it would any other request (resources/docs/adr/0023).
+  const mcpService = new McpService(
+    McpToolCatalog.default(),
+    new McpToolRunner((request) => app.fetch(request)),
+    pkg.version,
+  )
+  // One budget per key, shared by REST and MCP: an MCP message costs one unit,
+  // and a tool call one more at the route it reaches.
+  const rateLimit = limitByKey(config.LINQ_API_RATE_LIMIT_PER_MINUTE)
 
   // The only global hook that sees both /api/* and redirect traffic, so the
   // request log cannot be ordered wrong.
@@ -115,7 +134,11 @@ export function createApp({
   // preceded by a preflight OPTIONS that must be answered here. Open by design:
   // a key is still required, and no cookie is ever sent, so there is no ambient
   // authority for another origin to borrow.
-  app.use("/api/*", cors())
+  // MCP is the one exception: its transport requires refusing an unlisted
+  // Origin, so that check runs first, ahead of CORS answering a preflight.
+  app.use("/api/mcp", mcpOrigin(config.LINQ_MCP_ALLOWED_ORIGINS))
+  // A browser client needs to read why it was refused and when it may retry.
+  app.use("/api/*", cors({ exposeHeaders: ["Retry-After", "WWW-Authenticate"] }))
   // API writes are small JSON documents; cap both declared and streamed bodies
   // before a validator or JSON parser can buffer an arbitrary payload.
   app.use(
@@ -132,7 +155,7 @@ export function createApp({
   const { keys, me } = keyRoutes(apiKeyService)
 
   const v1 = new Hono()
-  v1.use("*", authenticate(apiKeyService), limitByKey(config.LINQ_API_RATE_LIMIT_PER_MINUTE))
+  v1.use("*", authenticate(apiKeyService), rateLimit)
   v1.route("/analytics", analyticsRoutes(analyticsService))
   v1.route("/me", me)
   v1.route("/domains", domainRoutes(domainService))
@@ -142,6 +165,11 @@ export function createApp({
   v1.route("/tags", tags)
   v1.route("/keys", keys)
   app.route("/api/v1", v1)
+
+  const mcp = new Hono()
+  mcp.use("*", bearerChallenge(authenticate(apiKeyService)), rateLimit)
+  mcp.route("/", mcpRoutes(mcpService))
+  app.route("/api/mcp", mcp)
 
   // `.on([...])`, not `.get()`: GET-only left HEAD falling through to the
   // catch-all's 404. Both text routes take the same fix.

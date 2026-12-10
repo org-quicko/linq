@@ -189,6 +189,10 @@ GET /api/v1/analytics/breakdown
   | `destination` | The destination URL the visit was sent to |
 </ParamField>
 
+<ParamField query="limit" type="integer">
+  Keep only the busiest `limit` values (1–1000). Ties are ordered by value. Omit it to get every value.
+</ParamField>
+
 ### Response
 
 Returns an array of `StatsBucket` objects, sorted by total volume descending.

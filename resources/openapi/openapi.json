@@ -61,6 +61,10 @@
     {
       "name": "Redirect",
       "description": "What the public actually hits."
+    },
+    {
+      "name": "MCP",
+      "description": "The Model Context Protocol endpoint for AI agents."
     }
   ],
   "paths": {
@@ -1114,6 +1118,148 @@
         }
       }
     },
+    "/api/mcp": {
+      "post": {
+        "tags": [
+          "MCP"
+        ],
+        "operationId": "mcp",
+        "summary": "Model Context Protocol endpoint for AI agents",
+        "description": "Streamable HTTP, stateless, for both MCP protocol eras, served by the official MCP TypeScript SDK: one JSON-RPC 2.0 message per POST (`Content-Type: application/json`, `Accept` listing both `application/json` and `text/event-stream`), answered as JSON; a notification is answered 202 with no body; batches are refused. Modern era (2026-07-28): no handshake; `server/discover`, `tools/list`, `tools/call`; each request carries `_meta` `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` plus matching `MCP-Protocol-Version`, `Mcp-Method` and (on tools/call) `Mcp-Name` headers, else 400 with -32602, -32022 or -32020; results carry `resultType`; `subscriptions/listen` is refused. Legacy era (2025-11-25, 2025-06-18): `initialize`, then `ping`, `tools/list`, `tools/call` with the `MCP-Protocol-Version` header. Each tool dispatches to the matching `/api/v1` route with the caller's key, so the same claims, validation and rate limit apply. A request carrying an `Origin` not listed in `LINQ_MCP_ALLOWED_ORIGINS` is refused 403. GET and DELETE answer 405. See https://modelcontextprotocol.io/specification/2026-07-28 and resources/docs/adr/0023.",
+        "parameters": [
+          {
+            "name": "MCP-Protocol-Version",
+            "in": "header",
+            "required": false,
+            "description": "Sent on every request after a legacy `initialize` (a legacy request without it is served) and on every modern request, where it must match `_meta` `io.modelcontextprotocol/protocolVersion`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "2026-07-28",
+                "2025-11-25",
+                "2025-06-18"
+              ]
+            }
+          },
+          {
+            "name": "Mcp-Method",
+            "in": "header",
+            "required": false,
+            "description": "Modern era: the JSON-RPC method, matching the body.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Mcp-Name",
+            "in": "header",
+            "required": false,
+            "description": "Modern era, on tools/call: the tool name, matching `params.name`; `=?base64?…?=` when not plain ASCII.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "One JSON-RPC 2.0 message.",
+                "required": [
+                  "jsonrpc"
+                ],
+                "properties": {
+                  "jsonrpc": {
+                    "const": "2.0"
+                  },
+                  "id": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      }
+                    ]
+                  },
+                  "method": {
+                    "type": "string"
+                  },
+                  "params": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The JSON-RPC reply, or a JSON-RPC error a method raised: an unknown tool or invalid `tools/call` params (-32602), a refused `subscriptions/listen` or an internal failure (-32603, never with detail).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "A notification or client response, accepted. No body."
+          },
+          "400": {
+            "description": "Not JSON, a batch, an invalid message, a missing or mismatched MCP header (-32020), missing modern `_meta` (-32602), or an unsupported revision: -32022 in the modern era (`data.supported` lists the modern revisions), a JSON-RPC error naming the supported revisions in the legacy era. The body is a JSON-RPC error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, unknown or expired key. Carries `WWW-Authenticate: Bearer realm=\"linq\"`."
+          },
+          "403": {
+            "description": "The request's Origin is not allowed."
+          },
+          "404": {
+            "description": "Modern era only: the JSON-RPC method does not exist (-32601).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Legacy era only: the `Accept` header does not list both `application/json` and `text/event-stream`."
+          },
+          "413": {
+            "description": "The body exceeds 1 MB."
+          },
+          "415": {
+            "description": "The body is not `application/json`."
+          },
+          "429": {
+            "description": "The key's rate limit is spent."
+          },
+          "500": {
+            "description": "An internal failure outside a method (the MCP server could not be built or served the request): a bare JSON-RPC -32603 error, never with detail. A method's own internal failure is a 200 carrying -32603.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/analytics/summary": {
       "get": {
         "tags": [
@@ -1322,6 +1468,9 @@
           },
           {
             "$ref": "#/components/parameters/AnalyticsDeviceType"
+          },
+          {
+            "$ref": "#/components/parameters/ListLimit"
           }
         ],
         "responses": {
@@ -1472,6 +1621,11 @@
         "operationId": "listTags",
         "summary": "Tags in use, with counts",
         "description": "Counted over active links on every request, so a tag no active link carries is absent.\nBusiest first, then alphabetical.\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ListLimit"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Every tag carried by at least one active link.",
@@ -1886,6 +2040,16 @@
           "type": "integer",
           "minimum": 0,
           "default": 0
+        }
+      },
+      "ListLimit": {
+        "name": "limit",
+        "in": "query",
+        "description": "Keep only the busiest this many entries. Omitted, the whole list is returned.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
         }
       },
       "AnalyticsFrom": {

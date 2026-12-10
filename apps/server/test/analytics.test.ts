@@ -191,6 +191,16 @@ describe("GET /api/v1/analytics/breakdown", () => {
     expect(buckets.map((b) => b.key)).toEqual(["android", "desktop", "ios"])
   })
 
+  test("limit keeps the busiest values, from the rollup and the raw log alike", async () => {
+    const rollup: StatsBucket[] = await json("/breakdown?dimension=platform&limit=2")
+    expect(rollup.map((b) => b.key)).toEqual(["android", "desktop"])
+    const detail: StatsBucket[] = await json(
+      `/breakdown?dimension=platform&${WINDOW}&referer=news.test,shop.test,(none)&limit=1`,
+    )
+    expect(detail).toHaveLength(1)
+    expect((await analytics("/breakdown?dimension=platform&limit=0")).status).toBe(400)
+  })
+
   test("an unrecorded value buckets under '' and is reachable via (none)", async () => {
     const referers = byKey(await json("/breakdown?dimension=referer"))
     // '' covers the day-1 bot (no referer), link two's human and the orphan.

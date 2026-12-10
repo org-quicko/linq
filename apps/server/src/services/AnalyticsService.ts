@@ -179,10 +179,11 @@ export class AnalyticsService {
   }
 
   /**
-   * Human and bot counts grouped by one dimension, busiest first.
+   * Human and bot counts grouped by one dimension, busiest first, ties by
+   * value, so a `limit` cuts the same list every time.
    *
-   * @param q - The scope, filters and dimension.
-   * @returns One bucket per value of the dimension.
+   * @param q - The scope, filters, dimension and optional `limit`.
+   * @returns One bucket per value of the dimension, at most `limit` of them.
    */
   @Log("analytics.breakdown", {
     in: (q: AnalyticsBreakdownQuery) => ({
@@ -206,6 +207,9 @@ export class AnalyticsService {
           .where((eb) => eb.and(AnalyticsService.rollupScope(q)))
           .groupBy(key)
           .orderBy(sql<number>`sum(count)`, "desc")
+          .orderBy(key, "asc")
+          // `LIMIT NULL` is PostgreSQL's "no limit".
+          .limit(q.limit ?? null)
           .execute(),
       )
     }
@@ -222,6 +226,7 @@ export class AnalyticsService {
         .groupBy(key)
         .orderBy(sql<number>`count(*)`, "desc")
         .orderBy(key, "asc")
+        .limit(q.limit ?? null)
         .execute(),
     )
   }

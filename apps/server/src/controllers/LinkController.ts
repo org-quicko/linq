@@ -5,6 +5,7 @@ import {
   linkListQuerySchema,
   linkPatchSchema,
   rulesPutSchema,
+  tagListQuerySchema,
 } from "@linq/shared"
 import type { Context } from "hono"
 import { Log } from "../libs/index.ts"
@@ -197,9 +198,13 @@ export class LinkController {
    * GET /tags
    * Lists the tags in use on active links, most used first.
    *
-   * @param c - Hono request context.
+   * @param c - Hono request context; accepts an optional `limit` query param.
    * @returns JSON array of `{ tag, count }`.
+   * @throws {HttpError} 400 if the query does not validate.
    */
   @Log("linkController.listTags")
-  listTags = async (c: Context) => c.json(await this.linkService.listTags())
+  listTags = async (c: Context) => {
+    const { limit } = await RequestUtil.parse(c, "query", tagListQuerySchema)
+    return c.json(await this.linkService.listTags(limit))
+  }
 }

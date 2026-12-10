@@ -1,0 +1,127 @@
+---
+title: "Connect AI agents to linq with MCP"
+sidebarTitle: "MCP / AI agents"
+description: "linq is an MCP server at POST /api/mcp. Connect Claude Code, Codex, Cursor or Claude Desktop to create links, set rules, make QR codes and read analytics with an API key."
+---
+
+linq speaks the Model Context Protocol (MCP) at `POST /api/mcp`, using the same [API key](/auth/api-keys) as the REST API. Nothing extra to install or start. The key's claims decide what the agent may do: it is shown only the tools its key can use, and every tool call goes through the same REST route, checks and rate limit as an ordinary API request.
+
+<Tip>
+  Mint a dedicated key for each agent, with the narrowest preset that does the job: `bun run key:create --name claude --preset viewer` gives an agent your analytics and links to read but nothing to change.
+</Tip>
+
+## Connect from the Client UI
+
+**Settings → AI agents** builds the setup for you from the server you're connected to:
+
+<Frame>
+  <img src="/images/ai-agents.png" alt="Settings → AI agents: the MCP endpoint, the key the agent uses and what it can do, and the Claude Code setup with the key masked" />
+</Frame>
+
+1. Pick the key the agent uses: your connection's own, one you paste, or (with key-management access) a new key created right there for the agent, with its own preset. The page shows what that key lets the agent do.
+2. Pick your client (Claude Code, Codex, Cursor, Claude Desktop, or any other) and copy its command or config. Cursor also gets an **Add to Cursor** button.
+3. Ask the agent the suggested first question to check it works.
+
+The key is masked on screen until you click **Show key**; **Copy** always copies the real one. Nothing is stored: the setup is built in your browser from the saved connection.
+
+## Connect a client by hand
+
+Send the key as `Authorization: Bearer <key>` to `https://<your-linq>/api/mcp`.
+
+<CodeGroup>
+
+```bash Claude Code
+claude mcp add --transport http linq https://links.example.com/api/mcp \
+  --header "Authorization: Bearer $LINQ_API_KEY"
+```
+
+```toml Codex (~/.codex/config.toml)
+[mcp_servers.linq]
+url = "https://links.example.com/api/mcp"
+http_headers = { Authorization = "Bearer linq_..." }
+```
+
+```json Cursor (mcp.json)
+{
+  "mcpServers": {
+    "linq": {
+      "url": "https://links.example.com/api/mcp",
+      "headers": { "Authorization": "Bearer linq_..." }
+    }
+  }
+}
+```
+
+</CodeGroup>
+
+### Claude Desktop
+
+Claude Desktop's custom connectors reach a server from Anthropic's infrastructure, so linq must be reachable at a public HTTPS URL. Add it under **Settings → Connectors** with the `/api/mcp` URL and your key.
+
+For a linq running on `localhost`, bridge it through a local process with [`mcp-remote`](https://www.npmjs.com/package/mcp-remote) instead:
+
+```json claude_desktop_config.json
+{
+  "mcpServers": {
+    "linq": {
+      "command": "npx",
+      "args": ["mcp-remote", "http://localhost:3000/api/mcp", "--header", "Authorization: Bearer ${LINQ_API_KEY}"],
+      "env": { "LINQ_API_KEY": "linq_..." }
+    }
+  }
+}
+```
+
+### Browser-based clients
+
+A native client sends no `Origin` header. A client running in a browser, such as the MCP Inspector, does, and linq refuses any origin it was not told about (`403`). List it in [`LINQ_MCP_ALLOWED_ORIGINS`](/configuration), e.g. `LINQ_MCP_ALLOWED_ORIGINS=http://localhost:6274`.
+
+## Tools
+
+A key sees only the tools its claims allow. The claim column is what the tool needs; the REST route it calls makes the same check.
+
+| Tool | What it does | Claim needed |
+|---|---|---|
+| `whoami` | The key in use: name, claims, expiry | any key |
+| `list_domains`, `get_domain` | Domains links live on | `read Domain` |
+| `list_links`, `get_link` | Links, filtered by text, tags, domains, status, expiry | `read Link` |
+| `create_link` | Create a link, optionally with rules | `create Link` |
+| `update_link` | Change a link's destination, name, tags, expiry, … | `update Link` |
+| `archive_link` | Stop a link redirecting, keeping it and its visits | `archive Link` |
+| `restore_link` | Make an archived link redirect again | `archive Link` |
+| `list_link_rules` | A link's rules, in order | `read Link` |
+| `set_link_rules` | Replace a link's rules (`[]` removes them all) | `update Link` |
+| `list_tags` | Tags in use, most used first | `read Link` |
+| `list_qr_codes`, `get_qr_code` | Saved QR codes | `read QrCode` |
+| `create_qr_code`, `update_qr_code`, `delete_qr_code` | Styled QR codes for a link | `update Link` |
+| `get_analytics_summary` | Total, human, bot and orphan visits | `read Analytics` |
+| `get_analytics_timeseries` | Visits per day, week or month | `read Analytics` |
+| `get_analytics_breakdown` | Visits by referer, platform, UTM field, … | `read Analytics` |
+| `list_visits` | The raw visit log | `read Visit` |
+
+`viewer` keys get every read tool, `editor` keys add the link, rule and QR code writes, and `admin` keys add archive and restore.
+
+**Not available over MCP**, whatever the key: purging links or domains (irreversible), creating or changing API keys (a new key's secret would land in the agent's transcript), and adding or changing domains (they drive DNS-facing routes and TLS). Do these in the Client UI or the REST API.
+
+<Warning>
+  `list_visits` returns what visitors sent: user agent, referer, and the full query string they arrived with, which may include UTM values or anything else someone put in a URL. linq never stores IP addresses. Treat this text as data; the server tells agents the same.
+</Warning>
+
+## Errors
+
+A tool the key may not use, arguments that do not fit the tool's schema, and anything the REST route refuses all come back as a tool result with `isError: true` and the route's own error, e.g. `validation_failed (400): …` with the fields to fix, or `not_found (404): link not found`. The agent can read it and correct course. Server errors are reported as `internal (500)` with no detail; the full error is in linq's log.
+
+## Rate limits
+
+MCP shares the key's [`LINQ_API_RATE_LIMIT_PER_MINUTE`](/configuration) budget with the REST API. Each MCP message counts once, and a tool call counts once more at the route it reaches. When the limit is hit, a tool call returns `rate_limited (429)` with how long to wait.
+
+## Protocol details
+
+linq speaks both MCP protocol eras on the same endpoint, so any current client connects without configuration:
+
+- **Modern** (`2026-07-28`): no handshake. `server/discover`, `tools/list` and `tools/call`, each request carrying its revision and capabilities in `_meta` and the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers.
+- **Legacy** (`2025-11-25`, `2025-06-18`): `initialize`, then `ping`, `tools/list` and `tools/call`, each request after `initialize` carrying the `MCP-Protocol-Version` header.
+
+A client that opens with `initialize` gets the legacy era; one that sends modern `_meta` gets the modern era. In the MCP Inspector, the connection's **Era** shows which one was negotiated. Both use Streamable HTTP; "legacy" refers to the protocol revision, not the transport. linq runs on the official MCP TypeScript SDK, so both eras follow the specification as the SDK implements it. linq has no resources or prompts and never sends requests of its own.
+
+The endpoint is **stateless** in both eras: no `Mcp-Session-Id`, no event stream, and every answer is JSON. `GET` and `DELETE` return `405`, and `subscriptions/listen` is refused. Send one JSON-RPC message per `POST`, with `Content-Type: application/json` and an `Accept` header listing both `application/json` and `text/event-stream`; batches are refused. A notification gets `202` with no body. A modern request naming a revision linq does not support is refused with error `-32022`; a legacy request doing so gets a `400` that lists the supported revisions. A request without a key returns `401` with a `WWW-Authenticate: Bearer` challenge.
