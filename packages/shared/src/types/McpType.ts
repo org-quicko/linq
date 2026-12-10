@@ -1,48 +1,6 @@
 import type { z } from "zod"
 import type { Claim, Principal } from "./PermissionType.ts"
 
-/**
- * Which MCP protocol era a request is served in: `modern` (2026-07-28 on:
- * stateless, revision and capabilities in each request's `_meta`) or `legacy`
- * (2025-11-25 and before: opened with `initialize`).
- */
-export type McpEra = "modern" | "legacy"
-
-/** The MCP headers of one POST, as sent: the modern era checks them against the body. */
-export type McpRequestHeaders = {
-  /** `MCP-Protocol-Version`. */
-  protocolVersion?: string
-  /** `Mcp-Method`. */
-  method?: string
-  /** `Mcp-Name`, possibly `=?base64?…?=`-encoded. */
-  name?: string
-}
-
-/** A JSON-RPC error a request is refused with before any method runs. */
-export type JsonRpcError = { code: number; message: string; data?: unknown }
-
-/** A JSON-RPC request id. MCP forbids `null`; `0` is a valid id. */
-export type JsonRpcId = string | number
-
-/** A message that expects a reply. */
-export type JsonRpcRequest = { jsonrpc: "2.0"; id: JsonRpcId; method: string; params?: unknown }
-
-/** One incoming message, classified. A notification and a client's response get no reply. */
-export type JsonRpcMessage =
-  | { kind: "request"; request: JsonRpcRequest }
-  | { kind: "notification"; method: string }
-  | { kind: "response" }
-  | { kind: "invalid"; id?: JsonRpcId; message: string }
-
-/** What linq sends back: a result, or an error that carries the request's id when it had a usable one. */
-export type JsonRpcReply =
-  | { jsonrpc: "2.0"; id: JsonRpcId; result: unknown }
-  | {
-      jsonrpc: "2.0"
-      id?: JsonRpcId
-      error: { code: number; message: string; data?: unknown }
-    }
-
 /** The MCP tool annotations, as the spec names them: hints, never guarantees. */
 export type McpToolAnnotations = {
   readOnlyHint?: boolean
@@ -81,12 +39,15 @@ export type McpTool<Input extends z.ZodType = z.ZodType> = {
   request: (args: z.output<Input>) => McpToolRequest
 }
 
+/** A tool's input as JSON Schema: MCP requires an object schema at the top. */
+export type McpObjectSchema = { type: "object"; [keyword: string]: unknown }
+
 /** One entry of a `tools/list` answer. */
 export type McpToolDescriptor = {
   name: string
   title: string
   description: string
-  inputSchema: Record<string, unknown>
+  inputSchema: McpObjectSchema
   annotations: McpToolAnnotations & { title: string }
 }
 

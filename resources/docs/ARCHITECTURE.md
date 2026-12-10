@@ -92,13 +92,16 @@ handler runs
 
 `POST /api/mcp` is a Model Context Protocol server for AI agents
 (`resources/docs/adr/0023`): stateless Streamable HTTP, one JSON-RPC message
-per POST, no session and no event stream, written by hand rather than with the
-SDK, and dual-era: a request with modern `_meta` is served as MCP `2026-07-28`
-(no handshake, `server/discover`), one opened with `initialize` as
-`2025-11-25`/`2025-06-18` (`utils/McpEraUtil.ts` decides). `McpController`
-handles the transport, `McpService` answers each era's methods, and the tools themselves are a catalog
-(`mcp/tools/`), each a name, a description written for a model, a strict input
-schema, the claim it needs and the REST request it maps to.
+per POST, answered as JSON, no session and no event stream. The protocol is
+the official TypeScript SDK (`@modelcontextprotocol/server`), and it is
+dual-era: a request with modern `_meta` is served as MCP `2026-07-28` (no
+handshake, `server/discover`), one opened with `initialize` as
+`2025-11-25`/`2025-06-18`. `McpController` refuses batches, lets the SDK's
+`isLegacyRequest` pick the era and hands the message to that era's SDK
+handler. `McpService` builds the SDK server for the calling key, and the tools
+themselves are a catalog (`mcp/tools/`), each a name, a description written for
+a model, a strict input schema, the claim it needs and the REST request it
+maps to.
 
 A tool call never reaches a service directly. `McpToolRunner` sends it to its
 `/api/v1` route on the same app, with the caller's own key, so it passes the
@@ -117,10 +120,14 @@ mcpOrigin (Origin listed, or absent) ──no──► 403      ← before CORS 
 CORS, 1 MB body limit, authenticate (401 + Bearer challenge), rate limit (1 unit)
   │
   ▼
-McpController: one message, version header ──► notification/response: 202
+McpController: one message (a batch ──► 400), era by the SDK's isLegacyRequest
+  │
+  ▼
+SDK: modern createMcpHandler, or legacy stateless JSON transport
+     (envelope, headers, handshake; notification/response ──► 202)
   │ request
   ▼
-McpService ── tools/list ──► tools the key's claims allow
+McpService's SDK server ── tools/list ──► tools the key's claims allow
   │ tools/call
   ▼
 claim gate, strict input schema ──fails──► isError result, nothing dispatched
@@ -129,7 +136,8 @@ claim gate, strict input schema ──fails──► isError result, nothing dis
 McpToolRunner ──► app.fetch("/api/v1/…", caller's key) ──► the REST route as usual (1 more unit)
   │
   ▼
-route's JSON as the tool result; 4xx as isError in its own words; 5xx masked
+route's JSON as the tool result; 4xx as isError in its own words; 5xx masked;
+anything thrown answered as a bare -32603
 ```
 
 Purge, key management and domain writes have no tool. One `limitByKey`

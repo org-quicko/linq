@@ -121,11 +121,17 @@ Only `principal` rides on the request context (`c.var.principal`, typed in
    in `test/mcp.test.ts`. Irreversible operations, key management and domain
    writes stay out.
 
-## One `McpService`, per-request nothing
+## One `McpService`; the SDK's server per request
 
-The MCP protocol layer follows the same rule: `createApp` builds one
-`McpToolCatalog`, one `McpToolRunner` over the app's own `fetch`, and one
-`McpService`. Nothing MCP-related is constructed per request.
+The MCP layer follows the same rule: `createApp` builds one `McpToolCatalog`
+(tool descriptors computed once), one `McpToolRunner` over the app's own
+`fetch`, and one `McpService`. `McpController` builds its SDK handler once.
+The protocol is the official SDK (`@modelcontextprotocol/server`), whose
+stateless serving needs a fresh `Server` per request: `McpService.server(caller, …)`
+builds it, bound to the calling key, holding only the `tools/list` and
+`tools/call` handlers. Don't re-implement what the SDK owns (eras, the `_meta`
+envelope, headers, handshake); an error raised inside those handlers is masked
+to a bare `-32603` unless linq threw it deliberately.
 
 ## Naming
 

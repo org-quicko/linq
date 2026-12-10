@@ -1125,13 +1125,13 @@
         ],
         "operationId": "mcp",
         "summary": "Model Context Protocol endpoint for AI agents",
-        "description": "Streamable HTTP, stateless, for both MCP protocol eras: one JSON-RPC 2.0 message per POST, answered as JSON; a notification is answered 202 with no body; batches are refused. Modern era (2026-07-28): no handshake; `server/discover`, `tools/list`, `tools/call`; each request carries `_meta` `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` plus matching `MCP-Protocol-Version`, `Mcp-Method` and (on tools/call) `Mcp-Name` headers, else 400 with -32602, -32022 or -32020; results carry `resultType`. Legacy era (2025-11-25, 2025-06-18): `initialize`, then `ping`, `tools/list`, `tools/call` with the `MCP-Protocol-Version` header. Each tool dispatches to the matching `/api/v1` route with the caller's key, so the same claims, validation and rate limit apply. A request carrying an `Origin` not listed in `LINQ_MCP_ALLOWED_ORIGINS` is refused 403. GET and DELETE answer 405. See https://modelcontextprotocol.io/specification/2026-07-28 and resources/docs/adr/0023.",
+        "description": "Streamable HTTP, stateless, for both MCP protocol eras, served by the official MCP TypeScript SDK: one JSON-RPC 2.0 message per POST (`Content-Type: application/json`, `Accept` listing both `application/json` and `text/event-stream`), answered as JSON; a notification is answered 202 with no body; batches are refused. Modern era (2026-07-28): no handshake; `server/discover`, `tools/list`, `tools/call`; each request carries `_meta` `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` plus matching `MCP-Protocol-Version`, `Mcp-Method` and (on tools/call) `Mcp-Name` headers, else 400 with -32602, -32022 or -32020; results carry `resultType`; `subscriptions/listen` is refused. Legacy era (2025-11-25, 2025-06-18): `initialize`, then `ping`, `tools/list`, `tools/call` with the `MCP-Protocol-Version` header. Each tool dispatches to the matching `/api/v1` route with the caller's key, so the same claims, validation and rate limit apply. A request carrying an `Origin` not listed in `LINQ_MCP_ALLOWED_ORIGINS` is refused 403. GET and DELETE answer 405. See https://modelcontextprotocol.io/specification/2026-07-28 and resources/docs/adr/0023.",
         "parameters": [
           {
             "name": "MCP-Protocol-Version",
             "in": "header",
             "required": false,
-            "description": "Required on every request except a legacy `initialize`; in the modern era it must match `_meta` `io.modelcontextprotocol/protocolVersion`.",
+            "description": "Sent on every request after a legacy `initialize` (a legacy request without it is served) and on every modern request, where it must match `_meta` `io.modelcontextprotocol/protocolVersion`.",
             "schema": {
               "type": "string",
               "enum": [
@@ -1197,7 +1197,7 @@
         },
         "responses": {
           "200": {
-            "description": "The JSON-RPC reply.",
+            "description": "The JSON-RPC reply, or a JSON-RPC error a method raised: an unknown tool or invalid `tools/call` params (-32602), a refused `subscriptions/listen` or an internal failure (-32603, never with detail).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1210,7 +1210,7 @@
             "description": "A notification or client response, accepted. No body."
           },
           "400": {
-            "description": "Not JSON, a batch, an invalid message, a missing or mismatched MCP header (-32020), missing modern `_meta` (-32602), or an unsupported revision (-32022, `data.supported` lists the revisions linq speaks). Also a modern-era -32602 such as an unknown tool. The body is a JSON-RPC error.",
+            "description": "Not JSON, a batch, an invalid message, a missing or mismatched MCP header (-32020), missing modern `_meta` (-32602), or an unsupported revision: -32022 in the modern era (`data.supported` lists the modern revisions), a JSON-RPC error naming the supported revisions in the legacy era. The body is a JSON-RPC error.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1235,11 +1235,27 @@
               }
             }
           },
+          "406": {
+            "description": "Legacy era only: the `Accept` header does not list both `application/json` and `text/event-stream`."
+          },
           "413": {
             "description": "The body exceeds 1 MB."
           },
+          "415": {
+            "description": "The body is not `application/json`."
+          },
           "429": {
             "description": "The key's rate limit is spent."
+          },
+          "500": {
+            "description": "An internal failure outside a method (the MCP server could not be built or served the request): a bare JSON-RPC -32603 error, never with detail. A method's own internal failure is a 200 carrying -32603.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
           }
         }
       }

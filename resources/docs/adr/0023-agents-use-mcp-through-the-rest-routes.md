@@ -13,58 +13,79 @@ the same data, so the questions that decide whether it is safe are the same
 ones the REST API already answers: who is calling, what may they do, and what
 does a refusal look like.
 
-Two obvious designs were rejected:
+Three designs were rejected:
 
-- **The official SDK, with each tool calling services directly.** Every tool
-  would re-implement its controller: the load-before-authorize order, the
-  claim checked, the cache invalidation, the error envelope. That is a second
-  authorization path that drifts from REST the first time a controller
-  changes. The SDK's stateless HTTP transport also opens a long-lived event
-  stream on GET, accepts JSON-RPC batches (so one rate-limited request could
-  run a hundred tool calls), and its zod-to-JSON-Schema step throws on
-  `z.preprocess`, which linq's query schemas use.
+- **Tools that call services directly.** Every tool would re-implement its
+  controller: the load-before-authorize order, the claim checked, the cache
+  invalidation, the error envelope. That is a second authorization path that
+  drifts from REST the first time a controller changes.
 - **Generating tools from the routes.** Hono has no route table to read, and
   a tool description is not a route summary: it says what to call first and
   what a field means to a model.
+- **A hand-written protocol layer.** linq first implemented the transport and
+  both eras itself, because the SDK it evaluated, `@modelcontextprotocol/sdk`
+  1.x, stops at `2025-11-25`, opens an event stream on GET and converts zod
+  with a step that throws on `z.preprocess`. Its successor,
+  `@modelcontextprotocol/server` 2.x (stable since 2026-07-27), implements
+  `2026-07-28` and dual-era serving, answers GET and DELETE 405 when
+  stateless, and takes tool input schemas as JSON Schema, so no conversion
+  step stands in the way. Owning the era rules, the `_meta`
+  envelope ladder and the header checks by hand meant tracking every spec
+  revision ourselves, for no behaviour linq needs to differ on.
 
-Silo (org-quicko/silo, decision D86) faced the same choice on the same stack
-and settled it the way this ADR does.
+Which transport serves the protocol is independent of how a tool runs: the
+SDK hands linq a `tools/call`, and what linq does with it is the decision below.
 
 ## Decision
 
-**`POST /api/mcp`, stateless Streamable HTTP, hand-written.** One JSON-RPC
-message per POST, JSON responses only. No `Mcp-Session-Id`, no event stream,
-no server-initiated messages; `GET` and `DELETE` answer 405; batches are
-refused before any element runs. A notification or a client's response is
-accepted with an empty 202 and never acted on.
+**`POST /api/mcp`, stateless Streamable HTTP, on the official SDK.** The
+protocol is `@modelcontextprotocol/server`. One JSON-RPC message per POST,
+JSON responses only. No `Mcp-Session-Id`, no event stream, no
+server-initiated messages. A notification or a client's response is accepted
+with an empty 202 and never acted on. Around the SDK, `McpController` keeps
+four things the SDK would otherwise allow:
+
+- **Batches are refused** (400, `-32600`) before the SDK sees the body,
+  which would run up to a hundred elements: one rate-limited POST stays one
+  message.
+- **`GET` and `DELETE` answer 405** from linq's own route, so the SDK never
+  sees a request that could open a stream.
+- **`subscriptions/listen` is refused** (`maxSubscriptions: 0`): linq never
+  emits notifications, so there is nothing to hold a stream open for.
+- **Legacy replies are JSON.** The SDK's built-in legacy serving answers in
+  SSE, so linq routes with the SDK's `isLegacyRequest` and serves a legacy
+  request on a per-request stateless transport with `enableJsonResponse`.
 
 **Both protocol eras, on one endpoint.** MCP `2026-07-28` (the *modern* era)
 drops the `initialize` handshake: each request carries its revision and
 client capabilities in `_meta`, and a client may ask `server/discover` first.
 `2025-11-25` and `2025-06-18` (the *legacy* era) open with `initialize`.
 Streamable HTTP is current in both; "legacy" names the protocol era, not the
-transport. linq is dual-era, as the spec's compatibility rules describe:
-
-- An `initialize` request, or one without modern `_meta`, is served the
-  legacy way: `initialize`, `ping`, `tools/list`, `tools/call`; after
-  `initialize` the `MCP-Protocol-Version` header is required, since a
-  stateless server has no negotiated revision to fall back on.
-- A request with modern `_meta`, or a `2026-07-28` version header, is
-  served the modern way: `server/discover`, `tools/list`, `tools/call`. It
-  must carry `_meta` `protocolVersion` and `clientCapabilities` (else
-  `-32602`), name a modern revision (else `-32022`, listing every revision
-  linq speaks), and send `MCP-Protocol-Version`, `Mcp-Method` and, on
-  `tools/call`, `Mcp-Name` matching the body (else `-32020`), all HTTP 400.
-  Every result carries `resultType: "complete"` and the server's identity in
-  `_meta`; `tools/list` is `cacheScope: "private"` because it follows the
-  key's claims. Errors carry an HTTP status (404 for an unknown method).
+transport. The SDK decides each request's era and enforces its rules: the
+`_meta` envelope (`-32602`), header/body agreement for
+`MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` (`-32020`), an
+unsupported modern revision (`-32022`), `resultType` and the server's
+identity in `_meta` on every modern result. linq sets what is its own to
+set: the legacy revisions it negotiates and accepts in the header
+(`MCP_PROTOCOL_VERSIONS`; the modern revisions are the SDK's own, whatever
+that list says), the capabilities,
+the instructions, and cache hints (`tools/list` is `cacheScope: "private"`
+because it follows the key's claims; `server/discover` is `public`).
 
 Supporting only the modern era would cut off every client still on the
 handshake, and the spec gives a legacy client no way forward; supporting only
 the legacy era makes modern clients fall back and label the server legacy.
-linq's design was already the modern one (stateless, no sessions, 405 on
-GET), so serving both costs one era check per request
-(`utils/McpEraUtil.ts`).
+
+**Errors never carry internals.** The SDK sends a handler's thrown error to
+the client, message and data. Inside linq's two handlers, anything linq did
+not throw deliberately (an unknown tool, `-32602`; invalid arguments under
+`2025-06-18`, `-32602`) is logged once at error and answered as a bare `-32603
+internal error`. A server that cannot be built, or a legacy request that
+fails outside the handlers, is logged at error too and answered `500` with a
+bare `-32603`. What the SDK reports through `onerror` mixes a client's
+malformed traffic with its own failures, which linq cannot tell apart, so it
+logs at warn, bounded; the SDK's other diagnostics log at debug. Nothing goes
+to `console`.
 
 **Every tool is a REST route.** `McpToolRunner` turns a tool call into a
 request to `/api/v1/...` on the same Hono app, carrying only the caller's own
@@ -134,5 +155,20 @@ MCP message costs one unit, and a tool call one more at the route it reaches.
   saved connection, in the browser, and stores nothing. Because the key is
   the principal, the page makes choosing it explicit: this connection's own,
   a pasted one, or one minted there for the agent alone.
-- The official SDK is a dev dependency only, for an interop test; nothing at
-  runtime depends on it.
+- `@modelcontextprotocol/server` is a runtime dependency, pinned exactly; a
+  new spec revision is an SDK upgrade, not linq code. The SDK builds a
+  `Server` per request (its stateless model); `McpService.server` binds it to
+  the calling key, and the tool descriptors are still computed once. Interop
+  tests drive the endpoint with the v2 client pinned to `2026-07-28` and the
+  v1 client on the legacy handshake.
+- linq uses the SDK's low-level `Server`, which 2.5.0 marks deprecated in
+  favour of `McpServer` "for advanced use cases" only. `McpServer` registers
+  its own `tools/list` over registered tools and validates arguments itself,
+  which would replace the per-key list and the route-identical refusals; an
+  SDK upgrade that removes `Server` means revisiting this.
+- Where the spec leaves room, the SDK's reading is linq's: `server/discover`
+  and `-32022` list the modern revision only (legacy ones are reached through
+  `initialize`); a legacy request without `MCP-Protocol-Version` is served; an
+  unsupported legacy revision is a 400 naming the supported ones; a POST must
+  be `application/json` (else 415) and, in the legacy era, accept both JSON
+  and SSE (else 406); a method's own error (an unknown tool) answers HTTP 200.

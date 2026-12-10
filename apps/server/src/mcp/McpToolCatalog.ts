@@ -1,4 +1,4 @@
-import type { AppAbility, McpTool, McpToolDescriptor } from "@linq/shared"
+import type { AppAbility, McpObjectSchema, McpTool, McpToolDescriptor } from "@linq/shared"
 import { z } from "zod"
 import { AccountTools } from "./tools/AccountTools.ts"
 import { AnalyticsTools } from "./tools/AnalyticsTools.ts"
@@ -77,9 +77,13 @@ export class McpToolCatalog {
    * A tool as `tools/list` presents it: its input schema as JSON Schema (the
    * input side of any transform), without a `$schema` key, which MCP's default
    * dialect makes redundant.
+   *
+   * @throws {Error} If the input schema is not an object schema, which MCP requires.
    */
   private static describe(tool: McpTool): McpToolDescriptor {
     const { $schema: _dialect, ...inputSchema } = z.toJSONSchema(tool.input, { io: "input" })
+    if (!McpToolCatalog.isObjectSchema(inputSchema))
+      throw new Error(`MCP tool "${tool.name}" needs an object input schema`)
     return {
       name: tool.name,
       title: tool.title,
@@ -87,5 +91,9 @@ export class McpToolCatalog {
       inputSchema,
       annotations: { title: tool.title, ...tool.annotations },
     }
+  }
+
+  private static isObjectSchema(schema: Record<string, unknown>): schema is McpObjectSchema {
+    return schema.type === "object"
   }
 }
