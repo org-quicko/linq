@@ -685,9 +685,15 @@ function ItemsEditor({
   const dragProps = (key: string) => ({
     draggable: armed === key,
     // The whole card picks it up, not just the handle; a field, button or
-    // link inside it keeps its own press, so text can still be selected.
+    // link inside it keeps its own press, so text can still be selected. A
+    // press in a portal (a search list's options, a menu) bubbles here through
+    // React but isn't in the card, so it's left alone too.
     onPointerDown: (event: PointerEvent) => {
-      if ((event.target as HTMLElement).closest("input,textarea,a,button:not([data-handle])"))
+      const target = event.target as HTMLElement
+      if (
+        !event.currentTarget.contains(target) ||
+        target.closest("input,textarea,a,button:not([data-handle])")
+      )
         return
       event.stopPropagation()
       setArmed(key)
