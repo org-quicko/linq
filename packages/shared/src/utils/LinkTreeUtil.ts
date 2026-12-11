@@ -329,6 +329,11 @@ export class LinkTreeUtil {
    * ease-out); the entrance rises 8px with a short stagger, only on the live
    * page, and never under reduced motion. Hover is gated to fine pointers so a
    * tap never leaves a stuck hover state.
+   *
+   * A carousel swipes on touch. With a mouse, which can't swipe, it shows
+   * ‹ › buttons where `::scroll-button` exists (Chrome 135+), and a thin
+   * scrollbar elsewhere. Its edges fade while there is more to scroll, where
+   * scroll-driven animations exist. All of it is CSS: the page runs no script.
    */
   private static readonly CSS = `
 :root{--bg:#fafafa;--fg:#0a0a0a;--muted:#525252;--card:#ffffff;--line:#e5e5e5;--ease:cubic-bezier(.23,1,.32,1);--gutter:clamp(20px,4vw,48px);color-scheme:light}
@@ -365,9 +370,26 @@ details[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
 .section summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 details.section>ul{margin-top:8px}
 ul.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
-ul.carousel{flex-direction:row;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:var(--gutter);margin-inline:calc(-1 * var(--gutter));padding:2px var(--gutter) 6px;scrollbar-width:none;overscroll-behavior-x:contain}
+@property --fade-l{syntax:"<length>";inherits:false;initial-value:0px}
+@property --fade-r{syntax:"<length>";inherits:false;initial-value:0px}
+ul.carousel{flex-direction:row;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:var(--gutter);margin-inline:calc(-1 * var(--gutter));padding:2px var(--gutter) 6px;scrollbar-width:none;overscroll-behavior-x:contain;mask-image:linear-gradient(to right,transparent,#000 var(--fade-l),#000 calc(100% - var(--fade-r)),transparent)}
 ul.carousel::-webkit-scrollbar{display:none}
 ul.carousel>li{flex:0 0 min(72%,280px);scroll-snap-align:start}
+@keyframes carousel-edges{from{--fade-l:0px;--fade-r:56px}8%{--fade-l:56px}92%{--fade-r:56px}to{--fade-l:56px;--fade-r:0px}}
+@supports (animation-timeline:scroll()){ul.carousel{animation:carousel-edges linear both;animation-timeline:scroll(self inline)}}
+@media (hover:hover) and (pointer:fine){
+@supports not (selector(::scroll-button(*)) and (anchor-scope:all)){
+ul.carousel{padding-bottom:12px;scrollbar-width:thin;scrollbar-color:color-mix(in oklab,var(--fg) 22%,transparent) transparent}
+ul.carousel::-webkit-scrollbar{display:block;height:6px}
+ul.carousel::-webkit-scrollbar-thumb{border-radius:3px;background:color-mix(in oklab,var(--fg) 22%,transparent)}}
+@supports selector(::scroll-button(*)) and (anchor-scope:all){
+.section{anchor-scope:--carousel}
+ul.carousel{anchor-name:--carousel}
+ul.carousel::scroll-button(*){position:absolute;position-anchor:--carousel;top:calc(anchor(center) - 18px);display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--line);border-radius:50%;background:var(--card);color:var(--fg);font-size:20px;line-height:1;box-shadow:0 1px 3px rgb(0 0 0/.12);cursor:pointer;transition:opacity 150ms ease}
+ul.carousel::scroll-button(left){content:"\\2039"/"Scroll left";left:calc(anchor(left) + var(--gutter) - 18px)}
+ul.carousel::scroll-button(right){content:"\\203A"/"Scroll right";right:calc(anchor(right) + var(--gutter) - 18px)}
+ul.carousel::scroll-button(*):disabled{opacity:0;pointer-events:none}
+ul.carousel::scroll-button(*):focus-visible{outline:2px solid var(--accent);outline-offset:2px}}}
 ul.grid>li,ul.carousel>li{display:flex}
 ul.grid .item,ul.carousel .item{flex:1;min-height:88px}
 .home{display:flex;flex-direction:column;gap:32px}
