@@ -202,6 +202,7 @@ const READ_TOOLS = [
   "get_link",
   "list_link_rules",
   "list_tags",
+  "get_link_tree",
   "list_qr_codes",
   "get_qr_code",
   "get_analytics_summary",
@@ -213,6 +214,8 @@ const EDITOR_TOOLS = [
   "create_link",
   "update_link",
   "set_link_rules",
+  "create_link_tree",
+  "update_link_tree",
   "create_qr_code",
   "update_qr_code",
   "delete_qr_code",
@@ -527,12 +530,13 @@ describe("tools/list", () => {
     for (const name of [
       "update_link",
       "set_link_rules",
+      "update_link_tree",
       "archive_link",
       "update_qr_code",
       "delete_qr_code",
     ])
       expect(hints[name]).toBe(true)
-    for (const name of ["create_link", "restore_link", "create_qr_code"])
+    for (const name of ["create_link", "create_link_tree", "restore_link", "create_qr_code"])
       expect(hints[name]).toBe(false)
   })
 
@@ -566,9 +570,13 @@ describe("tools/list", () => {
         "delete_qr_code",
         "set_link_rules",
         "update_link",
+        "update_link_tree",
         "update_qr_code",
         "whoami",
       ].sort(),
+    )
+    expect(await only([{ action: "create", subject: "Link" }])).toEqual(
+      ["create_link", "create_link_tree", "whoami"].sort(),
     )
   })
 
@@ -774,6 +782,90 @@ describe("tools/call", () => {
     const page = (await call(h, viewer.key, "list_visits", { link_id: link.id, bot: "false" }))
       .result.structuredContent
     expect(page.total).toBe(2)
+  })
+})
+
+describe("link trees", () => {
+  test("create_link_tree builds the whole tree, nested folders and new links, as GET reads it", async () => {
+    const existing = await h.createLink(editor.key, domain, { name: "Existing" })
+    const { result } = await call(h, editor.key, "create_link_tree", {
+      domain_id: domain,
+      name: "Agent tree",
+      slug: "agent-tree",
+      items: [
+        { heading: "Design", layout: "folder" },
+        { link_id: existing.id },
+        { heading: "Specs", layout: "folder", depth: 1 },
+        { url: "https://example.com/spec", label: "Spec" },
+        { heading: "Socials", layout: "grid" },
+        { url: "https://example.com/x", label: "X" },
+      ],
+    })
+    expect(result.isError).toBeUndefined()
+    const tree = result.structuredContent
+    expect(tree).toMatchObject({ type: "tree", slug: "agent-tree", item_count: 3 })
+    expect(tree.tree.items[2]).toMatchObject({ type: "heading", layout: "folder", depth: 1 })
+    // Each url entry became a short link on the tree's domain.
+    expect(tree.tree.items[3]).toMatchObject({ type: "link", label: "Spec" })
+
+    const rest = await (
+      await h.request(`/api/v1/link-trees/${tree.id}`, { key: editor.key })
+    ).json()
+    expect(tree).toEqual(rest)
+    expect(
+      (await call(h, viewer.key, "get_link_tree", { id: tree.id })).result.structuredContent,
+    ).toEqual(rest)
+
+    // A tree is listed only when asked for.
+    const ids = async (args: object) =>
+      (
+        await call(h, viewer.key, "list_links", { domain_ids: [domain], ...args })
+      ).result.structuredContent.data.map((link: { id: string }) => link.id)
+    expect(await ids({})).not.toContain(tree.id)
+    expect(await ids({ type: "tree" })).toContain(tree.id)
+  })
+
+  test("a heading nested where no folder allows it is refused, naming the entry, and nothing is made", async () => {
+    const before = await linkCount(h)
+    const { result } = await call(h, editor.key, "create_link_tree", {
+      domain_id: domain,
+      name: "Orphan heading",
+      items: [{ url: "https://example.com/a" }, { heading: "Deep", depth: 1 }],
+    })
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain("depth")
+    expect(await linkCount(h)).toBe(before)
+  })
+
+  test("update_link_tree replaces the list; adding a url entry also needs the create claim", async () => {
+    const { result: created } = await call(h, editor.key, "create_link_tree", {
+      domain_id: domain,
+      name: "Editable",
+      items: [{ url: "https://example.com/one" }],
+    })
+    const id = created.structuredContent.id
+    const kept = created.structuredContent.tree.items[0].link.id
+
+    const { result: updated } = await call(h, editor.key, "update_link_tree", {
+      id,
+      name: "Edited",
+      items: [{ heading: "Only", layout: "folder" }, { link_id: kept }],
+    })
+    expect(updated.isError).toBeUndefined()
+    expect(updated.structuredContent).toMatchObject({ name: "Edited", item_count: 1 })
+    expect(updated.structuredContent.tree.items.map((item: { type: string }) => item.type)).toEqual(
+      ["heading", "link"],
+    )
+
+    // The route checks create Link on top of update Link when a url entry would make a link.
+    const updater = await keyWith(h, [{ action: "update", subject: "Link" }])
+    const { result: refused } = await call(h, updater.key, "update_link_tree", {
+      id,
+      items: [{ url: "https://example.com/new" }],
+    })
+    expect(refused.isError).toBe(true)
+    const reread = await (await h.request(`/api/v1/link-trees/${id}`, { key: editor.key })).json()
+    expect(reread.item_count).toBe(1)
   })
 })
 

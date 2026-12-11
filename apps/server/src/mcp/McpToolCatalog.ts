@@ -4,6 +4,7 @@ import { AccountTools } from "./tools/AccountTools.ts"
 import { AnalyticsTools } from "./tools/AnalyticsTools.ts"
 import { DomainTools } from "./tools/DomainTools.ts"
 import { LinkTools } from "./tools/LinkTools.ts"
+import { LinkTreeTools } from "./tools/LinkTreeTools.ts"
 import { QrCodeTools } from "./tools/QrCodeTools.ts"
 
 /**
@@ -31,6 +32,7 @@ export class McpToolCatalog {
       ...AccountTools.all(),
       ...DomainTools.all(),
       ...LinkTools.all(),
+      ...LinkTreeTools.all(),
       ...QrCodeTools.all(),
       ...AnalyticsTools.all(),
     ])

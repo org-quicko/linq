@@ -97,6 +97,10 @@ Tree links support the same QR code generation as redirect links. A QR code for 
 
 When a link-preview crawler (Slack, iMessage, Twitter) hits the tree's short URL, linq detects the crawler's User-Agent and serves the same hosted HTML page — which already carries the correct Open Graph tags in its `<head>`. No separate OG-preview logic is needed; the tree page is the canonical response for all visitors, human and bot alike.
 
+## From an AI agent
+
+An agent connected over [MCP](/guides/mcp) builds and edits trees with `create_link_tree`, `get_link_tree` and `update_link_tree`, through the same API routes and checks as the Client UI.
+
 ## Link Lifecycle
 
 Tree links follow the same active → archived → purged lifecycle as redirect links. A link that an active tree lists as an item can't be archived: remove it from the tree first, or archive the tree. Archiving a tree link stops the hosted page from being served. Purging destroys the link row, releases the slug, and destroys all associated visit records permanently. Archiving and purging require an `admin`-role API key.

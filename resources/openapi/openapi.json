@@ -959,7 +959,7 @@
             }
           },
           "400": {
-            "description": "The body does not validate, the slug is reserved, or an item's link is missing, archived, on another domain, or itself a tree.",
+            "description": "The body does not validate, the slug is reserved, an item's link is missing, archived, on another domain, or itself a tree, or a heading's depth does not nest inside a folder.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1041,7 +1041,7 @@
         ],
         "operationId": "updateLinkTree",
         "summary": "Update a link tree",
-        "description": "`items`, when sent, replaces the whole ordered list.",
+        "description": "`items`, when sent, replaces the whole ordered list. Adding a URL item also needs the `create Link` claim, since it makes a new link.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1064,7 +1064,7 @@
             }
           },
           "400": {
-            "description": "The id or body does not validate, or an item's link is not usable.",
+            "description": "The id or body does not validate, an item's link is not usable, or a heading's depth does not nest inside a folder.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3056,7 +3056,7 @@
         "description": "`redirect` sends visitors to a destination; `tree` serves a Link Tree page."
       },
       "LinkTreeItemInput": {
-        "description": "Either an existing redirect link on the tree's domain, or a URL that becomes a new short link there. Omitting `label` uses the target link's name; a URL item's label also names its new link.",
+        "description": "One entry of the tree's ordered list: an existing redirect link on the tree's domain, a URL that becomes a new short link there, or a heading that starts a section (the entries after it, up to the next heading). Omitting `label` uses the target link's name; a URL item's label also names its new link. A heading with `layout: folder` opens to a view of its own and can hold headings: a heading at `depth` d+1 nests inside the folder heading at depth d just before it, only a folder holds headings, and a folder's own links come before the folders nested in it. A heading that breaks this is a 400 naming `items.N.depth`.",
         "oneOf": [
           {
             "type": "object",
@@ -3090,6 +3090,43 @@
               },
               "url": {
                 "$ref": "#/components/schemas/Url"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "heading"
+            ],
+            "properties": {
+              "heading": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "collapsible": {
+                "type": "boolean",
+                "default": false,
+                "description": "Folds the section away until a visitor opens it. Ignored for a folder."
+              },
+              "layout": {
+                "type": "string",
+                "enum": [
+                  "list",
+                  "grid",
+                  "carousel",
+                  "folder"
+                ],
+                "default": "list",
+                "description": "How the section's links are drawn; `folder` makes it a folder."
+              },
+              "depth": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2,
+                "default": 0,
+                "description": "0 is the top level; nests inside the folder heading just before it."
               }
             }
           }
@@ -3153,69 +3190,138 @@
                     "type": "array",
                     "maxItems": 50,
                     "items": {
-                      "type": "object",
-                      "required": [
-                        "id",
-                        "label",
-                        "link"
-                      ],
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "label": {
-                          "type": "string"
-                        },
-                        "link": {
+                      "oneOf": [
+                        {
                           "type": "object",
                           "required": [
                             "id",
-                            "slug",
-                            "short_url",
-                            "name",
-                            "destination",
-                            "status",
-                            "expires_at"
+                            "type",
+                            "label",
+                            "link"
                           ],
                           "properties": {
                             "id": {
                               "type": "string",
                               "format": "uuid"
                             },
-                            "slug": {
+                            "type": {
+                              "type": "string",
+                              "const": "link"
+                            },
+                            "label": {
                               "type": "string"
                             },
-                            "short_url": {
-                              "type": "string",
-                              "format": "uri"
-                            },
-                            "name": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "destination": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "status": {
-                              "$ref": "#/components/schemas/ResourceStatus"
-                            },
-                            "expires_at": {
-                              "type": [
-                                "string",
-                                "null"
+                            "link": {
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "slug",
+                                "short_url",
+                                "name",
+                                "destination",
+                                "status",
+                                "expires_at",
+                                "icon_url",
+                                "thumbnail_url"
                               ],
-                              "format": "date-time"
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "slug": {
+                                  "type": "string"
+                                },
+                                "short_url": {
+                                  "type": "string",
+                                  "format": "uri"
+                                },
+                                "name": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "destination": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "status": {
+                                  "$ref": "#/components/schemas/ResourceStatus"
+                                },
+                                "expires_at": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "format": "date-time"
+                                },
+                                "icon_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "format": "uri",
+                                  "description": "The destination's favicon, drawn when there is no thumbnail."
+                                },
+                                "thumbnail_url": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
+                                  "format": "uri",
+                                  "description": "The destination's preview image (og:image), drawn on the item's card."
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "type",
+                            "label",
+                            "collapsible",
+                            "layout",
+                            "depth"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "type": {
+                              "type": "string",
+                              "const": "heading"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "collapsible": {
+                              "type": "boolean"
+                            },
+                            "layout": {
+                              "type": "string",
+                              "enum": [
+                                "list",
+                                "grid",
+                                "carousel",
+                                "folder"
+                              ]
+                            },
+                            "depth": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 2
                             }
                           }
                         }
-                      }
-                    }
+                      ]
+                    },
+                    "description": "The page's ordered list: links, and headings that start sections and folders."
                   }
                 }
               }

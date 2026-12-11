@@ -1,7 +1,7 @@
 ---
 title: "Connect AI agents to linq with MCP"
 sidebarTitle: "MCP / AI agents"
-description: "linq is an MCP server at POST /api/mcp. Connect Claude Code, Codex, Cursor or Claude Desktop to create links, set rules, make QR codes and read analytics with an API key."
+description: "linq is an MCP server at POST /api/mcp. Connect Claude Code, Codex, Cursor or Claude Desktop to create links and link trees, set rules, make QR codes and read analytics with an API key."
 ---
 
 linq speaks the Model Context Protocol (MCP) at `POST /api/mcp`, using the same [API key](/auth/api-keys) as the REST API. Nothing extra to install or start. The key's claims decide what the agent may do: it is shown only the tools its key can use, and every tool call goes through the same REST route, checks and rate limit as an ordinary API request.
@@ -84,7 +84,7 @@ A key sees only the tools its claims allow. The claim column is what the tool ne
 |---|---|---|
 | `whoami` | The key in use: name, claims, expiry | any key |
 | `list_domains`, `get_domain` | Domains links live on | `read Domain` |
-| `list_links`, `get_link` | Links, filtered by text, tags, domains, status, expiry | `read Link` |
+| `list_links`, `get_link` | Links, filtered by text, tags, domains, status, expiry and type (`tree` for link trees) | `read Link` |
 | `create_link` | Create a link, optionally with rules | `create Link` |
 | `update_link` | Change a link's destination, name, tags, expiry, … | `update Link` |
 | `archive_link` | Stop a link redirecting, keeping it and its visits | `archive Link` |
@@ -92,6 +92,9 @@ A key sees only the tools its claims allow. The claim column is what the tool ne
 | `list_link_rules` | A link's rules, in order | `read Link` |
 | `set_link_rules` | Replace a link's rules (`[]` removes them all) | `update Link` |
 | `list_tags` | Tags in use, most used first | `read Link` |
+| `get_link_tree` | A link tree's page and its whole ordered list of links, sections and folders | `read Link` |
+| `create_link_tree` | Create a link tree in one step, new short links included | `create Link` |
+| `update_link_tree` | Change a link tree; `items` replaces the whole list | `update Link` |
 | `list_qr_codes`, `get_qr_code` | Saved QR codes | `read QrCode` |
 | `create_qr_code`, `update_qr_code`, `delete_qr_code` | Styled QR codes for a link | `update Link` |
 | `get_analytics_summary` | Total, human, bot and orphan visits | `read Analytics` |
@@ -99,7 +102,13 @@ A key sees only the tools its claims allow. The claim column is what the tool ne
 | `get_analytics_breakdown` | Visits by referer, platform, UTM field, … | `read Analytics` |
 | `list_visits` | The raw visit log | `read Visit` |
 
-`viewer` keys get every read tool, `editor` keys add the link, rule and QR code writes, and `admin` keys add archive and restore.
+`viewer` keys get every read tool, `editor` keys add the link, link tree, rule and QR code writes, and `admin` keys add archive and restore.
+
+### Link trees
+
+A [link tree](/concepts/link-trees) is a link, so `list_links` with `type: "tree"` finds one, and `archive_link` and `restore_link` archive and restore it. `create_link_tree` takes the whole tree in one call and builds it, with any short links its `url` entries create, in one transaction, or nothing at all. Each entry of `items` is an existing link (`link_id`), a destination that becomes a new short link (`url`), or a heading (`heading`, with `layout` and `depth`) that starts a section or a folder. A heading nests one level inside the folder heading just before it, at most three levels deep; get that wrong and the result names the entry, e.g. `items.3.depth`, so the agent can fix it and try again.
+
+To change a tree, read it with `get_link_tree`, edit the list, and send the whole list back with `update_link_tree`. Adding a `url` entry also needs `create Link`. Favicons and preview images come from each link's destination; the agent never sets them.
 
 **Not available over MCP**, whatever the key: purging links or domains (irreversible), creating or changing API keys (a new key's secret would land in the agent's transcript), and adding or changing domains (they drive DNS-facing routes and TLS). Do these in the Client UI or the REST API.
 
