@@ -13,6 +13,7 @@ import {
   MoreVertical,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   X,
 } from "lucide-react"
@@ -62,7 +63,11 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group"
 import { useDebounced, useRun } from "../../lib/hooks"
-import { useArchiveLinkMutation, useLinksFeedInfiniteQuery } from "../../lib/store/links"
+import {
+  useArchiveLinkMutation,
+  useLinksFeedInfiniteQuery,
+  useRefreshLinkPreviewMutation,
+} from "../../lib/store/links"
 
 type Filters = { domain_id: string; order: "asc" | "desc" }
 const EMPTY: Filters = { domain_id: "", order: "desc" }
@@ -267,6 +272,7 @@ function LinkRow({
 }) {
   const router = useRouter()
   const [archiveLink] = useArchiveLinkMutation()
+  const [refreshPreview] = useRefreshLinkPreviewMutation()
   const { run } = useRun()
   const [confirmArchive, setConfirmArchive] = useState(false)
 
@@ -329,6 +335,24 @@ function LinkRow({
                     <DropdownMenuItem onClick={onDuplicate}>
                       <Copy />
                       Duplicate
+                    </DropdownMenuItem>
+                  ) : null}
+                  {editable && link.destination ? (
+                    <DropdownMenuItem
+                      onClick={() =>
+                        run(() => refreshPreview(link.id).unwrap(), {
+                          // Say plainly when the link still has no image, so a
+                          // grid tile showing only the favicon isn't a mystery.
+                          success: (fresh) =>
+                            fresh.thumbnail_url
+                              ? "Preview refreshed."
+                              : "Refreshed. The destination has no preview image.",
+                          fallback: "Could not refresh the preview.",
+                        })
+                      }
+                    >
+                      <RefreshCw />
+                      Refresh preview
                     </DropdownMenuItem>
                   ) : null}
                   {archivable ? (

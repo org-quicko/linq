@@ -313,6 +313,31 @@ curl -X DELETE https://links.example.com/api/v1/links/018f1e2a-0001-7000-8000-00
 
 ---
 
+## POST /api/v1/links/{id}/refresh-preview
+
+Fetch the destination again for a fresh `icon_url` and `thumbnail_url`: the pictures [link trees](/api-reference/link-trees) show on a link's tile. Use it when a link has no preview image because it was created before thumbnails existed, or while metadata fetching was off. `name` and `description` are left alone.
+
+A picture the fetch comes back without keeps its old value, so a blocked fetch, or a server with `LINQ_FETCH_LINK_METADATA=false`, changes nothing. A link tree has no destination, so it returns `409 Conflict`.
+
+**Minimum role:** `editor`
+
+### Path parameters
+
+<ParamField path="id" type="string" required>
+  UUID of the link.
+</ParamField>
+
+### Response — 200
+
+Returns the [Link object](#link-object), with whatever the fetch found.
+
+```bash
+curl -X POST https://links.example.com/api/v1/links/018f1e2a-0001-7000-8000-000000000042/refresh-preview \
+  -H "Authorization: Bearer linq_xxxx"
+```
+
+---
+
 ## DELETE /api/v1/links/{id}/purge
 
 Permanently destroy an archived link. Its rules are deleted with it (`ON DELETE CASCADE`). Its visits survive as **orphan visits** — their analytics history is preserved but attribution to this link is removed. This operation **releases the slug** for reuse on that domain.

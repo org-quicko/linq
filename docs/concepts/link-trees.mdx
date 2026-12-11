@@ -67,7 +67,7 @@ In responses, each entry carries a `type` of `link` or `heading`, each heading i
 
 When linq fetches a link's title and favicon, it also keeps the destination's preview image (its `og:image`, or `twitter:image`) as the link's `thumbnail_url`. Link trees use it as the picture above a link's label: on every tile of a `grid` or `carousel` group, and in a `list` on the links that have one, while the rest stay plain buttons. In a grid or carousel, a link without a thumbnail shows its favicon, and one with neither shows its initial.
 
-Thumbnails are fetched only when link metadata fetching is on (`LINQ_FETCH_LINK_METADATA=true`), when a link is created or its destination changes. Links created before then have none until their destination is next changed.
+Thumbnails are fetched only when link metadata fetching is on (`LINQ_FETCH_LINK_METADATA=true`), when a link is created or its destination changes. To fetch one for an older link, choose **Refresh preview** in the link's menu on Short links, or call [`POST /api/v1/links/{id}/refresh-preview`](/api-reference/links). It fetches only the icon and preview image, and keeps the old ones when the fetch finds none.
 
 ## QR Codes
 

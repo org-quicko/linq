@@ -805,6 +805,52 @@
         }
       }
     },
+    "/api/v1/links/{id}/refresh-preview": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Id"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Links"
+        ],
+        "operationId": "refreshLinkPreview",
+        "summary": "Refresh a link's preview",
+        "description": "Requires: **editor**. Fetches the destination again for a fresh `icon_url` and\n`thumbnail_url`, the pictures link trees show. `name` and `description` are\nleft alone. A picture the fetch comes back without keeps its old value, so a\nblocked fetch, or a server with `LINQ_FETCH_LINK_METADATA=false`, changes nothing.\n",
+        "responses": {
+          "200": {
+            "description": "The link, with whatever the fetch found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Link"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The link is a link tree, which has no destination.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/links/{id}/purge": {
       "parameters": [
         {

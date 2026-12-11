@@ -289,6 +289,33 @@ export class LinkService {
   }
 
   /**
+   * Fetches the destination again for a fresh icon and preview image, leaving
+   * the name and description alone, since an author may have edited them. A
+   * field the fetch comes back without keeps its old value: the destination is
+   * unchanged, so a blocked or failed fetch, or fetching turned off, must not
+   * wipe a picture that is still right.
+   *
+   * @param existing - The link, as loaded for the permission check.
+   * @returns The link, with whatever the fetch found.
+   * @throws {HttpError} 409 for a Link Tree, which has no destination.
+   */
+  async refreshPreview(existing: LinkRow): Promise<Link> {
+    if (!existing.destination) throw HttpError.conflict("a link tree has no destination to fetch")
+    const fetched = await this.metadata.fetch(existing.destination)
+    await this.db
+      .updateTable("links")
+      .set({
+        icon_url: fetched.icon_url ?? existing.icon_url,
+        thumbnail_url: fetched.thumbnail_url ?? existing.thumbnail_url,
+        updated_at: new Date(),
+      })
+      .where("id", "=", existing.id)
+      .execute()
+    await this.cache.del(...(await this.staleKeys([existing])))
+    return this.get(existing.id)
+  }
+
+  /**
    * Archives a link. The row and its slug are kept; links are never dropped by
    * DELETE. See resources/docs/adr/0002.
    *

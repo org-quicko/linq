@@ -526,6 +526,85 @@ describe("GET /api/v1/tags", () => {
   })
 })
 
+describe("refreshing a link's preview", () => {
+  let hr: Harness
+  let author: { keyId: string; key: string }
+  let viewer: { keyId: string; key: string }
+  let domain: string
+  // What the next fetch finds; each test sets it.
+  let found = { icon_url: null as string | null, thumbnail_url: null as string | null }
+  let fetches = 0
+
+  beforeAll(async () => {
+    hr = await createHarness({
+      metadata: {
+        fetch: async () => {
+          fetches++
+          return { name: "Fetched", description: "Fetched", ...found }
+        },
+      },
+    })
+    author = await hr.actor("editor")
+    viewer = await hr.actor("viewer")
+    domain = await hr.createDomain("refresh.test")
+  })
+
+  test("fetches a fresh icon and image, leaving the name and description alone", async () => {
+    found = { icon_url: null, thumbnail_url: null }
+    const link = await hr.createLink(author.key, domain, {
+      destination: "https://example.com/page",
+      name: "Mine",
+      description: "My words",
+    })
+    expect(link.thumbnail_url).toBeNull()
+
+    found = { icon_url: "https://cdn.example/new.ico", thumbnail_url: "https://cdn.example/og.png" }
+    const res = await hr.request(`/api/v1/links/${link.id}/refresh-preview`, {
+      key: author.key,
+      method: "POST",
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({
+      name: "Mine",
+      description: "My words",
+      icon_url: "https://cdn.example/new.ico",
+      thumbnail_url: "https://cdn.example/og.png",
+    })
+  })
+
+  test("a fetch that finds nothing keeps the pictures it had", async () => {
+    found = { icon_url: "https://cdn.example/a.ico", thumbnail_url: "https://cdn.example/a.png" }
+    const link = await hr.createLink(author.key, domain, { destination: "https://example.com/a" })
+    found = { icon_url: null, thumbnail_url: null }
+    const res = await hr.request(`/api/v1/links/${link.id}/refresh-preview`, {
+      key: author.key,
+      method: "POST",
+    })
+    expect(await res.json()).toMatchObject({
+      icon_url: "https://cdn.example/a.ico",
+      thumbnail_url: "https://cdn.example/a.png",
+    })
+  })
+
+  test("needs update on Link, and a link tree has nothing to fetch", async () => {
+    const link = await hr.createLink(author.key, domain, { destination: "https://example.com/b" })
+    const before = fetches
+    const denied = await hr.request(`/api/v1/links/${link.id}/refresh-preview`, {
+      key: viewer.key,
+      method: "POST",
+    })
+    expect(denied.status).toBe(403)
+    expect(fetches).toBe(before)
+
+    const tree = await hr.post("/api/v1/link-trees", author.key, { domain_id: domain, name: "T" })
+    const res = await hr.request(`/api/v1/links/${(await tree.json()).id}/refresh-preview`, {
+      key: author.key,
+      method: "POST",
+    })
+    expect(res.status).toBe(409)
+  })
+})
+
 describe("link preview metadata", () => {
   let hMeta: Harness
   let metaAuthor: { keyId: string; key: string }

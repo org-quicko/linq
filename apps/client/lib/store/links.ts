@@ -106,6 +106,13 @@ export const linksApi = apiSlice.injectEndpoints({
       ],
     }),
 
+    /** Fetches the destination again for a fresh icon and preview image. Every
+     *  link-tree read is invalidated too, since trees show the link's picture. */
+    refreshLinkPreview: build.mutation<Link, string>({
+      query: (id) => ({ path: `/v1/links/${id}/refresh-preview`, method: "POST" }),
+      invalidatesTags: ["Link"],
+    }),
+
     archiveLink: build.mutation<void, string>({
       query: (id) => ({ path: `/v1/links/${id}`, method: "DELETE" }),
       invalidatesTags: (_result, _error, id) => [
@@ -158,6 +165,7 @@ export const {
   useCreateLinkMutation,
   useUpdateLinkMutation,
   useArchiveLinkMutation,
+  useRefreshLinkPreviewMutation,
   usePurgeLinkMutation,
   usePurgeArchivedLinksMutation,
   useUpdateLinkRulesMutation,
