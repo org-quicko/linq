@@ -439,6 +439,45 @@ describe("the public page", () => {
     expect(tooDeep.status).toBe(400)
   })
 
+  test("a Link's depth puts it anywhere: after a Folder at the top, or back out of a Section", async () => {
+    const a = await h.createLink(editor.key, domain, { name: "A" })
+    const b = await h.createLink(editor.key, domain, { name: "B" })
+    const c = await h.createLink(editor.key, domain, { name: "C" })
+    const d = await h.createLink(editor.key, domain, { name: "D" })
+    const tree = await createTree({
+      slug: "interleaved",
+      items: [
+        { heading: "Work", layout: "folder" },
+        // No depth: inside the Section above it, as before.
+        { link_id: a.id },
+        { heading: "Docs", depth: 1 },
+        { link_id: b.id },
+        // Back out of Docs into Work, then out to the top level.
+        { link_id: c.id, depth: 1 },
+        { link_id: d.id, depth: 0 },
+      ],
+    })
+    expect(tree.tree.items.map((item) => item.depth)).toEqual([0, 1, 1, 2, 1, 0])
+
+    const html = await (await page("interleaved")).text()
+    const home = html.slice(
+      html.indexOf('<div class="home">'),
+      html.indexOf('<section class="folder-view"'),
+    )
+    expect(home.indexOf('href="#work"')).toBeLessThan(home.indexOf(">D<"))
+    // C sits in Work after the Docs Section, not in Docs.
+    expect(html).toMatch(/<h2 id="docs".*>B<.*<\/section>.*>C</)
+
+    // Deeper than a Section still open above it: refused, naming the entry.
+    const tooDeep = await h.post("/api/v1/link-trees", editor.key, {
+      domain_id: domain,
+      name: "Too deep",
+      items: [{ heading: "Shop" }, { link_id: a.id, depth: 2 }],
+    })
+    expect(tooDeep.status).toBe(400)
+    expect(await tooDeep.text()).toContain(`"path":["items",1,"depth"]`)
+  })
+
   test("a Heading is its own shape: it can't carry a link or a URL", async () => {
     const link = await h.createLink(editor.key, domain)
     const res = await h.post("/api/v1/link-trees", editor.key, {

@@ -85,7 +85,7 @@ Folders nest. Give a heading a `depth` to put it inside the folder heading just 
 ]
 ```
 
-The list is still one ordered list. A heading's items are the ones right after it, up to the next heading, so a folder's own links come before the folders nested in it. A folder with no links left anywhere inside it is left off the page.
+The list is still one ordered list, and each entry's depth says which level it sits at, so links and folders can come in any order at the top level and inside a folder: a link after a folder, a folder between two links. A folder with no links left anywhere inside it is left off the page.
 
 In responses, each entry carries a `type` of `link` or `heading`, and each heading its `layout` and `depth`. Headings count toward the 50-entry limit but not toward a tree's `item_count`. A section with no items to show (for example, because its links have expired) is left off the page.
 

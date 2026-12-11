@@ -168,3 +168,17 @@ It is a layout rather than a separate list of social links on the tree, so it
 reuses Items, ordering, favicons, the editor and the API unchanged. The icons
 are favicons, not monochrome brand glyphs: the page fetches nothing of its
 own, and keeping a glyph set per platform current is a cost with no end.
+
+## Amendment – 2026-12-11: Items have a depth
+
+An Item belonged to the Heading just above it, so within any Section all
+Links came before the Sections nested in it, and a Link could not follow a
+Folder at the top level. Items now carry a `depth` as Headings do (migration
+0017): a Link at depth d+1 sits in the Section whose Heading is at depth d
+above it, one at 0 on the top level. `LinkTreeUtil.placeItems` is the one rule
+for the page, the server's check and the editor; placing a Link at a level
+closes the Sections deeper than it. An Item sent without a depth, and a page
+cached before this, still joins the Section above it, so older clients and
+cached pages are unchanged; the migration backfilled every stored Item with
+that Section's depth plus one. The page draws each level's entries in order:
+a run of Links as one list, a run of Folders as one grid.

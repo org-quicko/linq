@@ -33,6 +33,7 @@ export class LinkTreeRowsToLinkTreeConverter {
                 id: item.id,
                 type: "link",
                 label: item.label,
+                depth: item.depth,
                 link: {
                   id: item.link_id,
                   slug: item.slug,

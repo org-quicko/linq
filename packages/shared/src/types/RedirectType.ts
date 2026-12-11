@@ -55,6 +55,8 @@ type ResolvedLinkTreeItem = {
   expires_at: number | null
   icon_url?: string | null
   thumbnail_url?: string | null
+  /** Absent from pages cached before Items had one: read as inside the Section above it. */
+  depth?: number
 }
 
 /**

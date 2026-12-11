@@ -202,6 +202,7 @@ export class RedirectController {
                 url: item.url,
                 icon: item.icon_url ?? null,
                 image: item.thumbnail_url ?? null,
+                depth: item.depth,
               },
             ]
           : [],

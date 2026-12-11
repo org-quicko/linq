@@ -3056,7 +3056,7 @@
         "description": "`redirect` sends visitors to a destination; `tree` serves a Link Tree page."
       },
       "LinkTreeItemInput": {
-        "description": "One entry of the tree's ordered list: an existing redirect link on the tree's domain, a URL that becomes a new short link there, or a heading that starts a section (the entries after it, up to the next heading). Omitting `label` uses the target link's name; a URL item's label also names its new link. A heading with `layout: folder` opens to a view of its own and can hold headings: a heading at `depth` d+1 nests inside the folder heading at depth d just before it, only a folder holds headings, and a folder's own links come before the folders nested in it. A heading that breaks this is a 400 naming `items.N.depth`.",
+        "description": "One entry of the tree's ordered list: an existing redirect link on the tree's domain, a URL that becomes a new short link there, or a heading that starts a section. Every entry's `depth` places it: a heading at depth d+1 nests inside the folder heading at depth d just before it (only a folder holds headings), and a link at depth d+1 sits in the section whose heading is at depth d above it, or at the top level at depth 0, so links and sections interleave at any level. A link without `depth` sits in the section above it. Omitting `label` uses the target link's name; a URL item's label also names its new link. An entry deeper than the entries before it allow is a 400 naming `items.N.depth`.",
         "oneOf": [
           {
             "type": "object",
@@ -3065,6 +3065,12 @@
               "link_id"
             ],
             "properties": {
+              "depth": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3,
+                "description": "The level it sits at: 0 is the top level, d+1 the section whose heading is at depth d above it. Omitted: inside the section above it."
+              },
               "label": {
                 "type": "string",
                 "minLength": 1,
@@ -3083,6 +3089,12 @@
               "url"
             ],
             "properties": {
+              "depth": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3,
+                "description": "The level it sits at: 0 is the top level, d+1 the section whose heading is at depth d above it. Omitted: inside the section above it."
+              },
               "label": {
                 "type": "string",
                 "minLength": 1,
@@ -3198,6 +3210,7 @@
                             "id",
                             "type",
                             "label",
+                            "depth",
                             "link"
                           ],
                           "properties": {
@@ -3208,6 +3221,10 @@
                             "type": {
                               "type": "string",
                               "const": "link"
+                            },
+                            "depth": {
+                              "type": "integer",
+                              "description": "The level it sits at: 0 is the top level, d+1 the section whose heading is at depth d above it."
                             },
                             "label": {
                               "type": "string"

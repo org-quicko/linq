@@ -283,11 +283,11 @@ describe("Folders", () => {
     expect(html).toContain('<section class="folder-view" id="full">')
   })
 
-  test("headingDepths nests a Heading only inside the Folder just above it", () => {
+  test("placeItems nests a Heading only inside the Folder just above it", () => {
     const list = { layout: "list" as const }
     const dir = { layout: "folder" as const }
     expect(
-      LinkTreeUtil.headingDepths([
+      LinkTreeUtil.placeItems([
         { ...dir, depth: 0 },
         { ...dir, depth: 1 },
         { ...dir, depth: 2 },
@@ -307,6 +307,69 @@ describe("Folders", () => {
       { depth: 1, max: 1 },
       { depth: 0, max: 1 },
     ])
+  })
+
+  test("placeItems puts a Link in any Section still open, or at the top, closing deeper ones", () => {
+    const dir = { layout: "folder" as const }
+    const list = { layout: "list" as const }
+    expect(
+      LinkTreeUtil.placeItems([
+        { ...dir, depth: 0 },
+        { ...list, depth: 1 },
+        // No depth: inside the Section above it, as Links always were.
+        {},
+        // Back out to the Folder, closing the list Section.
+        { depth: 1 },
+        // So a Link can't go back into the list Section: lowered.
+        { depth: 2 },
+        // The top level, after a Folder.
+        { depth: 0 },
+        { ...dir, depth: 0 },
+      ]),
+    ).toEqual([
+      { depth: 0, max: 0 },
+      { depth: 1, max: 1 },
+      { depth: 2, max: 2 },
+      { depth: 1, max: 2 },
+      { depth: 1, max: 1 },
+      { depth: 0, max: 1 },
+      { depth: 0, max: 0 },
+    ])
+  })
+
+  test("Links and Sections interleave in page order, at the top and in a Folder", () => {
+    const link = (label: string, depth: number) => ({ label, url: `/${label}`, depth })
+    const html = LinkTreeUtil.renderPage({
+      ...PAGE,
+      items: [
+        link("first", 0),
+        { heading: "Work", collapsible: false, layout: "folder", depth: 0 },
+        link("inside", 1),
+        { heading: "Old", collapsible: false, layout: "folder", depth: 1 },
+        link("deep", 2),
+        link("after-old", 1),
+        link("between", 0),
+        { heading: "Shop", collapsible: false, layout: "list", depth: 0 },
+        link("buy", 1),
+        link("last", 0),
+      ],
+    })
+    const home = html.slice(
+      html.indexOf('<div class="home">'),
+      html.indexOf('<section class="folder-view"'),
+    )
+    const at = (text: string) => home.indexOf(text)
+    // The top level, in order: a Link, the Folder's card, a Link, a Section, a Link.
+    expect(at('href="/first"')).toBeLessThan(at('href="#work"'))
+    expect(at('href="#work"')).toBeLessThan(at('href="/between"'))
+    expect(at('href="/between"')).toBeLessThan(at(">Shop</h2>"))
+    expect(at(">Shop</h2>")).toBeLessThan(at('href="/last"'))
+    expect(home).not.toContain('href="/inside"')
+    // In the Folder's view: its Link, the nested Folder, then the Link after it.
+    const work = html.slice(html.indexOf('id="work"'), html.indexOf('id="old"'))
+    expect(work.indexOf('href="/inside"')).toBeLessThan(work.indexOf('href="#old"'))
+    expect(work.indexOf('href="#old"')).toBeLessThan(work.indexOf('href="/after-old"'))
+    expect(work).not.toContain('href="/deep"')
   })
 
   test("a page cached before Folders renders every Heading at the top level", () => {

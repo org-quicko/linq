@@ -33,6 +33,7 @@ export class LinkTreeRowsToResolvedLinkTreeConverter {
               expires_at: item.expires_at?.getTime() ?? null,
               icon_url: item.icon_url,
               thumbnail_url: item.thumbnail_url,
+              depth: item.depth,
             },
       ),
     }

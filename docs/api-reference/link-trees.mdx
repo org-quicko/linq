@@ -14,13 +14,13 @@ These endpoints create, read, and update a tree's page and its items. Everything
 
 | Shape | Meaning |
 |---|---|
-| `{ "link_id": "…", "label"?: "…" }` | An existing active redirect link on the tree's domain. |
-| `{ "url": "https://…", "label"?: "…" }` | A destination that becomes a new short link on the tree's domain, created in the same transaction. |
+| `{ "link_id": "…", "label"?: "…", "depth"?: 0 }` | An existing active redirect link on the tree's domain. |
+| `{ "url": "https://…", "label"?: "…", "depth"?: 0 }` | A destination that becomes a new short link on the tree's domain, created in the same transaction. |
 | `{ "heading": "…", "layout"?: "list", "depth"?: 0, "collapsible"?: false }` | A heading. The entries after it, up to the next heading, are its section. |
 
 Omitting `label` uses the target link's name; a `url` entry's label also names its new link.
 
-A heading's `layout` is `list`, `grid`, `carousel`, `folder`, or `icons`. An **icons** section draws its links as a row of round icons, each the link's favicon; at the top level the row sits under the profile picture, wherever the heading is in the list, so it suits social profiles. A **folder** shows as a card on the page and opens to a view of its own, which can hold more headings: a heading at `depth` *d*+1 nests inside the folder heading at depth *d* just before it. Depth runs from 0 (the top level) to 2. Only a folder holds headings, and a folder's own links come before the folders nested in it. A heading that breaks this returns `400` naming the entry, e.g. `items.3.depth`. `collapsible` folds a section away until a visitor opens it; it does nothing on a folder.
+A heading's `layout` is `list`, `grid`, `carousel`, `folder`, or `icons`. An **icons** section draws its links as a row of round icons, each the link's favicon; at the top level the row sits under the profile picture, wherever the heading is in the list, so it suits social profiles. A **folder** shows as a card on the page and opens to a view of its own, which can hold more headings: a heading at `depth` *d*+1 nests inside the folder heading at depth *d* just before it. Depth runs from 0 (the top level) to 2, and only a folder holds headings. A link's `depth` places it the same way: at *d*+1 it sits in the section whose heading is at depth *d* above it, and at 0 on the top level, even after a folder. So links, sections and folders can come in any order, at the top level and inside a folder. A link without `depth` sits in the section above it. An entry deeper than the entries before it allow returns `400` naming it, e.g. `items.3.depth`. `collapsible` folds a section away until a visitor opens it; it does nothing on a folder.
 
 Favicons and preview images come from each link's destination. There is nothing to set.
 

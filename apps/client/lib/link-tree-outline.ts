@@ -1,87 +1,63 @@
 import { LINK_TREE_MAX_HEADING_DEPTH, type LinkTreeSectionLayout } from "@linq/shared"
 
 /**
- * A Link Tree's Items are one flat list: a Link belongs to the Heading above
- * it, and a Heading's `depth` nests it in the Folder above it. The editor
- * draws that list as nested boxes, so what holds what is visible. This module
- * reads the list as that outline and makes every structural edit on the flat
+ * A Link Tree's Items are one flat list, each with a depth: a Heading's nests
+ * it in the Folder above it, and a Link's puts it in the Section open above it
+ * at that level, or at the top (`LinkTreeUtil.placeItems`). So Links and boxes
+ * interleave at any level. The editor draws the list as nested boxes; this
+ * module reads it as that outline and makes every structural edit on the flat
  * list, so the saved shape never changes.
  */
 
 type Heading = { kind: "heading"; depth: number; layout: LinkTreeSectionLayout }
-export type OutlineItem = { key: string; target: Heading | { kind: "link" | "url" } }
+export type OutlineItem = { key: string; target: Heading | { kind: "link" | "url"; depth: number } }
 
-/** A Heading and what it holds: its own Links, then the Headings nested in it. */
+/** A Heading and what it holds. */
 export type OutlineNode = {
   key: string
   /** The Heading's index in the flat list. */
   index: number
-  /** One past the last index of its block: the Heading, its Links, its nested Headings. */
+  /** One past the last index of its block: the Heading and everything in it. */
   end: number
   depth: number
   folder: boolean
-  /** Indexes of its own Links, in order. */
-  links: number[]
-  children: OutlineNode[]
+  /** Indexes of what it holds directly, Links and Headings, in order. */
+  entries: number[]
   parent: OutlineNode | null
 }
 
-/** The top level: Links before any Heading, then the top-level Headings. */
-export type Outline = { links: number[]; nodes: OutlineNode[]; byKey: Map<string, OutlineNode> }
+/** The top level's entries, every box by key, and the box each entry sits in (null: the top). */
+export type Outline = {
+  entries: number[]
+  byKey: Map<string, OutlineNode>
+  parentOf: Map<string, OutlineNode | null>
+}
 
-/** Reads a valid flat list (see `LinkTreeUtil.headingDepths`) as nested boxes. */
+/** Reads a valid flat list (see `LinkTreeUtil.placeItems`) as nested boxes. */
 export function buildOutline(items: OutlineItem[]): Outline {
-  const outline: Outline = { links: [], nodes: [], byKey: new Map() }
+  const outline: Outline = { entries: [], byKey: new Map(), parentOf: new Map() }
+  // open[d]: the box an entry at depth d+1 sits in.
   const open: OutlineNode[] = []
   items.forEach((item, index) => {
-    const target = item.target
-    if (target.kind !== "heading") {
-      ;(open.at(-1)?.links ?? outline.links).push(index)
-      return
-    }
-    while (open.length && open[open.length - 1].depth >= target.depth) {
-      ;(open.pop() as OutlineNode).end = index
-    }
+    const depth = Math.min(item.target.depth, open.length)
+    while (open.length > depth) (open.pop() as OutlineNode).end = index
     const parent = open.at(-1) ?? null
+    ;(parent ? parent.entries : outline.entries).push(index)
+    outline.parentOf.set(item.key, parent)
+    if (item.target.kind !== "heading") return
     const node: OutlineNode = {
       key: item.key,
       index,
       end: items.length,
-      depth: target.depth,
-      folder: target.layout === "folder",
-      links: [],
-      children: [],
+      depth,
+      folder: item.target.layout === "folder",
+      entries: [],
       parent,
     }
-    ;(parent ? parent.children : outline.nodes).push(node)
     outline.byKey.set(item.key, node)
     open.push(node)
   })
   return outline
-}
-
-/** Adds a Link at the end of a box's own Links; `container` null is the top level. */
-export function insertLink<T extends OutlineItem>(
-  items: T[],
-  container: string | null,
-  item: T,
-): T[] {
-  const outline = buildOutline(items)
-  const node = container ? outline.byKey.get(container) : undefined
-  const at = node ? node.index + 1 + node.links.length : (outline.nodes[0]?.index ?? items.length)
-  return [...items.slice(0, at), item, ...items.slice(at)]
-}
-
-/** Adds a Heading as the last thing in a Folder; `folder` null is the top level. */
-export function insertHeading<T extends OutlineItem>(
-  items: T[],
-  folder: string | null,
-  item: T & { target: Heading },
-): T[] {
-  const node = folder ? buildOutline(items).byKey.get(folder) : undefined
-  const at = node ? node.end : items.length
-  const placed = { ...item, target: { ...item.target, depth: node ? node.depth + 1 : 0 } }
-  return [...items.slice(0, at), placed, ...items.slice(at)]
 }
 
 /** Whether a Folder can take a Heading inside it. */
@@ -89,137 +65,138 @@ export function canHoldHeadings(node: OutlineNode): boolean {
   return node.folder && node.depth < LINK_TREE_MAX_HEADING_DEPTH
 }
 
-/** Removes a Heading's whole box: it, its Links and everything nested in it. */
-export function removeBlock<T extends OutlineItem>(items: T[], key: string): T[] {
-  const node = buildOutline(items).byKey.get(key)
-  return node ? [...items.slice(0, node.index), ...items.slice(node.end)] : items
-}
-
-/** Swaps a box with the one before (-1) or after (1) it in the same parent. */
-export function swapBlock<T extends OutlineItem>(items: T[], key: string, step: -1 | 1): T[] {
-  const outline = buildOutline(items)
-  const node = outline.byKey.get(key)
-  if (!node) return items
-  const siblings = node.parent ? node.parent.children : outline.nodes
-  const other = siblings[siblings.indexOf(node) + step]
-  if (!other) return items
-  const [first, second] = step === 1 ? [node, other] : [other, node]
-  return [
-    ...items.slice(0, first.index),
-    ...items.slice(second.index, second.end),
-    ...items.slice(first.index, first.end),
-    ...items.slice(second.end),
-  ]
+/** Where an entry's block ends: a box's end, or just past a Link. */
+function blockEnd(outline: Outline, index: number, key: string): number {
+  return outline.byKey.get(key)?.end ?? index + 1
 }
 
 /** The deepest Heading inside a box, itself included. */
-function deepest(node: OutlineNode): number {
-  return Math.max(node.depth, ...node.children.map(deepest))
+function deepest(items: OutlineItem[], node: OutlineNode): number {
+  let max = node.depth
+  for (let i = node.index; i < node.end; i++) {
+    const target = items[i].target
+    if (target.kind === "heading") max = Math.max(max, target.depth)
+  }
+  return max
 }
 
 /**
- * Whether a box can move into a Folder (`folder` null: the top level). Never
- * into itself or a box inside it, never where it already is, and never so
- * deep that a Heading inside it would pass `LINK_TREE_MAX_HEADING_DEPTH`.
+ * Whether an entry can sit in a box (`container` null: the top level). A Link
+ * fits in any box; a box only in a Folder, never inside itself, and never so
+ * deep that a Heading in it would pass `LINK_TREE_MAX_HEADING_DEPTH`.
  */
-export function canMoveBlockTo(items: OutlineItem[], key: string, folder: string | null): boolean {
+export function canPlace(items: OutlineItem[], key: string, container: string | null): boolean {
   const outline = buildOutline(items)
+  const index = items.findIndex((item) => item.key === key)
+  if (index < 0) return false
+  const target = container === null ? null : outline.byKey.get(container)
+  if (container !== null && !target) return false
+  // Never into itself or anything inside it.
+  if (target && target.index >= index && target.index < blockEnd(outline, index, key)) return false
   const node = outline.byKey.get(key)
-  if (!node) return false
-  if (folder === null) return node.parent !== null
-  const target = outline.byKey.get(folder)
-  if (!target || !canHoldHeadings(target) || target === node.parent) return false
-  for (let at: OutlineNode | null = target; at; at = at.parent) if (at === node) return false
-  return deepest(node) - node.depth + target.depth + 1 <= LINK_TREE_MAX_HEADING_DEPTH
+  if (!node) return true
+  if (!target) return true
+  if (!canHoldHeadings(target)) return false
+  return deepest(items, node) - node.depth + target.depth + 1 <= LINK_TREE_MAX_HEADING_DEPTH
 }
 
-/** Moves a box, with everything inside it, to the end of a Folder or of the top level. */
-export function moveBlockTo<T extends OutlineItem>(
+/** Takes an entry's block out, re-levelled to sit at `depth`. */
+function lift<T extends OutlineItem>(items: T[], key: string, depth: number) {
+  const outline = buildOutline(items)
+  const index = items.findIndex((item) => item.key === key)
+  const end = blockEnd(outline, index, key)
+  const by = depth - items[index].target.depth
+  const block = items
+    .slice(index, end)
+    .map((item) => ({ ...item, target: { ...item.target, depth: item.target.depth + by } }))
+  return { block, rest: [...items.slice(0, index), ...items.slice(end)] }
+}
+
+/**
+ * Moves an entry, with everything inside it, first or last into a box
+ * (`container` null: the top level). Unchanged when it can't go there.
+ */
+export function moveInto<T extends OutlineItem>(
   items: T[],
   key: string,
-  folder: string | null,
+  container: string | null,
+  where: "first" | "last" = "last",
 ): T[] {
-  if (!canMoveBlockTo(items, key, folder)) return items
-  const outline = buildOutline(items)
-  const node = outline.byKey.get(key) as OutlineNode
-  const depth = folder === null ? 0 : (outline.byKey.get(folder) as OutlineNode).depth + 1
-  const block = shiftDepth(items, node.index, node.end, depth - node.depth).slice(
-    node.index,
-    node.end,
-  )
-  const rest = [...items.slice(0, node.index), ...items.slice(node.end)]
-  const at =
-    folder === null ? rest.length : (buildOutline(rest).byKey.get(folder) as OutlineNode).end
+  if (!canPlace(items, key, container)) return items
+  const depth = container === null ? 0 : (buildOutline(items).byKey.get(container)?.depth ?? 0) + 1
+  const { block, rest } = lift(items, key, depth)
+  const node = container === null ? null : buildOutline(rest).byKey.get(container)
+  const at = node
+    ? where === "first"
+      ? node.index + 1
+      : node.end
+    : where === "first"
+      ? 0
+      : rest.length
   return [...rest.slice(0, at), ...block, ...rest.slice(at)]
 }
 
-/** Moves a Link to the end of a box's own Links (`container` null: the top level). */
-export function moveLinkTo<T extends OutlineItem>(
+/** Moves an entry just before or after another one, into that one's box. Unchanged when it can't go there. */
+export function moveBeside<T extends OutlineItem>(
   items: T[],
-  linkKey: string,
+  key: string,
+  besideKey: string,
+  side: "before" | "after",
+): T[] {
+  if (key === besideKey) return items
+  const outline = buildOutline(items)
+  const container = outline.parentOf.get(besideKey)
+  if (container === undefined || !canPlace(items, key, container?.key ?? null)) return items
+  // Never beside something inside itself.
+  const index = items.findIndex((item) => item.key === key)
+  const beside = items.findIndex((item) => item.key === besideKey)
+  if (beside > index && beside < blockEnd(outline, index, key)) return items
+  const { block, rest } = lift(items, key, container ? container.depth + 1 : 0)
+  const at = rest.findIndex((item) => item.key === besideKey)
+  const end = side === "before" ? at : blockEnd(buildOutline(rest), at, besideKey)
+  return [...rest.slice(0, end), ...block, ...rest.slice(end)]
+}
+
+/** Moves an entry one place up (-1) or down (1) among what its box holds. */
+export function stepEntry<T extends OutlineItem>(items: T[], key: string, step: -1 | 1): T[] {
+  const outline = buildOutline(items)
+  const parent = outline.parentOf.get(key)
+  if (parent === undefined) return items
+  const siblings = parent ? parent.entries : outline.entries
+  const at = siblings.findIndex((index) => items[index].key === key)
+  const other = siblings[at + step]
+  if (other === undefined) return items
+  return moveBeside(items, key, items[other].key, step === 1 ? "after" : "before")
+}
+
+/** Adds an entry as the last thing in a box (`container` null: the top level). */
+export function insertItem<T extends OutlineItem>(
+  items: T[],
   container: string | null,
+  item: T,
 ): T[] {
-  const link = items.find((item) => item.key === linkKey)
-  if (!link || link.target.kind === "heading") return items
-  return insertLink(
-    items.filter((item) => item.key !== linkKey),
-    container,
-    link,
-  )
+  const node = container === null ? null : buildOutline(items).byKey.get(container)
+  const at = node ? node.end : items.length
+  const placed = { ...item, target: { ...item.target, depth: node ? node.depth + 1 : 0 } }
+  return [...items.slice(0, at), placed, ...items.slice(at)]
 }
 
-function shiftDepth<T extends OutlineItem>(items: T[], from: number, to: number, by: number): T[] {
-  return items.map((item, i) =>
-    i >= from && i < to && item.target.kind === "heading"
-      ? { ...item, target: { ...item.target, depth: item.target.depth + by } }
-      : item,
-  )
+/** Removes an entry and, for a box, everything inside it. */
+export function removeBlock<T extends OutlineItem>(items: T[], key: string): T[] {
+  const index = items.findIndex((item) => item.key === key)
+  if (index < 0) return items
+  const end = blockEnd(buildOutline(items), index, key)
+  return [...items.slice(0, index), ...items.slice(end)]
 }
 
-/** Moves a Link to the top of a box's own Links, as dropping it on the box's header does. */
-export function moveLinkInto<T extends OutlineItem>(
-  items: T[],
-  linkKey: string,
-  container: string,
-): T[] {
-  const link = items.find((item) => item.key === linkKey)
-  if (!link || link.target.kind === "heading") return items
-  const rest = items.filter((item) => item.key !== linkKey)
-  const node = buildOutline(rest).byKey.get(container)
-  if (!node) return items
-  return [...rest.slice(0, node.index + 1), link, ...rest.slice(node.index + 1)]
-}
+/** Where a drag would land: beside an entry, or first or last inside a box (`key` null: the top level). */
+export type Drop =
+  | { key: string; at: "before" | "after" }
+  | { key: string | null; at: "first" | "last" }
 
-/** Where a drag would land: beside a Link or box, or first or last inside a box. */
-export type Drop = { key: string; at: "before" | "after" | "into" | "end" }
-
-/**
- * Applies a drop. A Link dropped beside another joins that one's box; on a
- * box, it goes first (its title) or last (its body). A box dropped beside a
- * sibling box moves there, everything in it with it.
- */
+/** Applies a drop; unchanged when the entry can't go there. */
 export function applyDrop<T extends OutlineItem>(items: T[], key: string, drop: Drop): T[] {
-  if (drop.at === "into") return moveLinkInto(items, key, drop.key)
-  if (drop.at === "end") return moveLinkTo(items, key, drop.key)
-  const moved = items.find((item) => item.key === key)
-  if (!moved) return items
-  if (moved.target.kind !== "heading") {
-    const rest = items.filter((item) => item.key !== key)
-    const at = rest.findIndex((item) => item.key === drop.key) + (drop.at === "after" ? 1 : 0)
-    return [...rest.slice(0, at), moved, ...rest.slice(at)]
-  }
-  // A box moves one sibling at a time, until it sits on the chosen side.
-  let next = items
-  for (;;) {
-    const outline = buildOutline(next)
-    const from = outline.byKey.get(key)
-    const to = outline.byKey.get(drop.key)
-    if (!from || !to || from.parent !== to.parent) return next
-    const siblings = from.parent ? from.parent.children : outline.nodes
-    const gap = siblings.indexOf(to) - siblings.indexOf(from)
-    const step =
-      gap > 0 ? (drop.at === "after" || gap > 1 ? 1 : 0) : drop.at === "before" || gap < -1 ? -1 : 0
-    if (step === 0) return next
-    next = swapBlock(next, key, step)
-  }
+  return drop.at === "first" || drop.at === "last"
+    ? moveInto(items, key, drop.key, drop.at)
+    : moveBeside(items, key, drop.key, drop.at)
 }

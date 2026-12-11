@@ -4,14 +4,18 @@ import type { LinkTreePage, LinkTreeSectionLayout } from "../types/index.ts"
 /** An Item as the page draws it. */
 type PageItem = { label: string; url: string; icon?: string | null; image?: string | null }
 
-/** A Section, or the top of the page, with the Sections nested in it. */
+/** A Section, or the top of the page, with what is in it. */
 type PageNode = {
   heading?: { text: string; collapsible: boolean; layout: LinkTreeSectionLayout; id: string }
   items: PageItem[]
   children: PageNode[]
+  /** Its Links and Sections in page order, which may interleave. */
+  order: (PageItem | PageNode)[]
   /** Items here and in every Section nested below; an empty one is left off the page. */
   count: number
 }
+
+const isNode = (entry: PageItem | PageNode): entry is PageNode => "order" in entry
 
 /**
  * The Link Tree page, as one self-contained HTML document: no script, no
@@ -41,41 +45,48 @@ export class LinkTreeUtil {
       ? `<img class="avatar" src="${e(page.image_url)}" alt="" width="88" height="88">`
       : `<div class="avatar monogram" aria-hidden="true">${monogram}</div>`
 
-    // The flat list is a tree written out in order: each Heading opens a Section
-    // that runs to the next Heading, and a Folder's Section also holds the
-    // Headings nested below it. Items before the first Heading sit at the top.
-    // Anchors come from every Heading, shown or not, so dropping an empty
-    // Section never renames the ones after it.
+    // The flat list is a tree written out in order: each entry's depth says
+    // which Section it sits in (`placeItems`), so Links and Sections can
+    // interleave at any level. Anchors come from every Heading, shown or not,
+    // so dropping an empty Section never renames the ones after it.
     const headings = page.items.flatMap((entry) => ("heading" in entry ? [entry] : []))
     const anchors = LinkTreeUtil.sectionAnchors(headings.map((heading) => heading.heading))
-    const depths = LinkTreeUtil.headingDepths(
-      // Pages cached before Section layouts or Folders carry neither.
-      headings.map((heading) => ({ depth: heading.depth ?? 0, layout: heading.layout ?? "list" })),
+    const placed = LinkTreeUtil.placeItems(
+      // Pages cached before Section layouts, Folders or Link depths carry none.
+      page.items.map((entry) =>
+        "heading" in entry
+          ? { layout: entry.layout ?? "list", depth: entry.depth ?? 0 }
+          : { depth: entry.depth },
+      ),
     )
-    const root: PageNode = { items: [], children: [], count: 0 }
-    // path[d] holds the Section a Heading at depth d nests in; path[0] is the top.
+    const root: PageNode = { items: [], children: [], order: [], count: 0 }
+    // path[d] holds the Section an entry at depth d sits in; path[0] is the top.
     const path = [root]
     let h = 0
-    for (const entry of page.items) {
+    page.items.forEach((entry, n) => {
+      path.length = placed[n].depth + 1
+      const parent = path[placed[n].depth]
       if (!("heading" in entry)) {
-        path[path.length - 1].items.push(entry)
-        continue
+        parent.items.push(entry)
+        parent.order.push(entry)
+        return
       }
       const node: PageNode = {
         heading: {
           text: entry.heading,
           collapsible: entry.collapsible,
           layout: entry.layout ?? "list",
-          id: anchors[h],
+          id: anchors[h++],
         },
         items: [],
         children: [],
+        order: [],
         count: 0,
       }
-      path.length = depths[h++].depth + 1
-      path[path.length - 1].children.push(node)
+      parent.children.push(node)
+      parent.order.push(node)
       path.push(node)
-    }
+    })
     LinkTreeUtil.countItems(root)
 
     const initial = (text: string) => e(Array.from(text.trim())[0]?.toUpperCase() ?? "")
@@ -114,46 +125,58 @@ export class LinkTreeUtil {
     // A Folder's card previews its first three entries, as Figma's do, with
     // dashed slots for the ones it lacks. Its link targets the Folder's view.
     const folderCard = (node: PageNode, text: string, id: string) => {
-      const tiles = [
-        ...node.items.map(tile),
-        ...node.children.flatMap((child) =>
-          child.count === 0
-            ? []
-            : child.heading?.layout === "folder"
-              ? [folderTile]
-              : child.items.map(tile),
-        ),
-      ].slice(0, 3)
+      const tiles = node.order
+        .flatMap((entry) =>
+          !isNode(entry)
+            ? [tile(entry)]
+            : entry.count === 0
+              ? []
+              : entry.heading?.layout === "folder"
+                ? [folderTile]
+                : entry.items.map(tile),
+        )
+        .slice(0, 3)
       while (tiles.length < 3) tiles.push(`<span class="thumb empty"></span>`)
       const count = `${node.count} ${node.count === 1 ? "link" : "links"}`
       return `<li style="--i:${++i}"><a class="folder" href="#${id}" target="_self"><span class="thumbs" aria-hidden="true">${tiles.join("")}</span><span class="meta">${LinkTreeUtil.FOLDER_ICON}<span><strong>${e(text)}</strong><small>${count}</small></span></span></a></li>`
     }
-    // Consecutive Folders share one grid of cards; any other Section draws as before.
-    const sections = (nodes: PageNode[]) => {
+    // A level's entries in order: a run of Links draws as one list (buttons on
+    // the page, cards in a Folder's view), a run of Folders as one grid of
+    // cards, and any other Section on its own.
+    const blocks = (order: (PageItem | PageNode)[], links: (items: PageItem[]) => string) => {
       let html = ""
+      let run: PageItem[] = []
       let folders: string[] = []
       const flush = () => {
+        if (run.length) html += links(run)
         if (folders.length) html += `<ul class="folders">${folders.join("")}</ul>`
+        run = []
         folders = []
       }
-      for (const node of nodes) {
-        if (node.count === 0 || !node.heading) continue
-        const { text, collapsible, layout, id } = node.heading
+      for (const entry of order) {
+        if (!isNode(entry)) {
+          if (folders.length) flush()
+          run.push(entry)
+          continue
+        }
+        if (entry.count === 0 || !entry.heading) continue
+        const { text, collapsible, layout, id } = entry.heading
         if (layout === "folder") {
-          folders.push(folderCard(node, text, id))
+          if (run.length) flush()
+          folders.push(folderCard(entry, text, id))
           continue
         }
         flush()
         if (layout === "icons") {
-          html += icons(node, text, id)
+          html += icons(entry, text, id)
           continue
         }
         // <details> folds the Section with no script, which the page's CSP forbids anyway.
         // The anchor sits on the summary, inside <details>, so browsers that reveal a
         // fragment's ancestors open a folded Section when its link is followed.
         html += collapsible
-          ? `<details class="section"><summary id="${id}" style="--i:${++i}">${e(text)}</summary>${list(node.items, layout)}</details>`
-          : `<section class="section"><h2 id="${id}" style="--i:${++i}">${e(text)}</h2>${list(node.items, layout)}</section>`
+          ? `<details class="section"><summary id="${id}" style="--i:${++i}">${e(text)}</summary>${list(entry.items, layout)}</details>`
+          : `<section class="section"><h2 id="${id}" style="--i:${++i}">${e(text)}</h2>${list(entry.items, layout)}</section>`
       }
       flush()
       return html
@@ -177,9 +200,17 @@ export class LinkTreeUtil {
     const socials = top
       .map((node) => icons(node, node.heading?.text ?? "", node.heading?.id ?? ""))
       .join("")
-    const home =
-      (root.items.length ? list(root.items) : "") +
-      sections(root.children.filter((node) => !top.includes(node)))
+    const home = blocks(
+      root.order.filter((entry) => !isNode(entry) || !top.includes(entry)),
+      (items) => list(items),
+    )
+    const cards = (items: PageItem[]) =>
+      `<ul class="cards">${items
+        .map(
+          (item) =>
+            `<li style="--i:${++i}"><a class="card" href="${e(item.url)}"><span class="thumbs" aria-hidden="true">${tile(item)}</span><span class="card-label">${e(item.label)}</span></a></li>`,
+        )
+        .join("")}</ul>`
 
     // Every Folder, at any depth, gets a view of its own, shown by CSS :target
     // when its anchor is in the address, so opening one needs no script.
@@ -192,17 +223,9 @@ export class LinkTreeUtil {
         if (node.count === 0 || node.heading?.layout !== "folder") continue
         const { text, id } = node.heading
         i = 0
-        const cards = node.items.length
-          ? `<ul class="cards">${node.items
-              .map(
-                (item) =>
-                  `<li style="--i:${++i}"><a class="card" href="${e(item.url)}"><span class="thumbs" aria-hidden="true">${tile(item)}</span><span class="card-label">${e(item.label)}</span></a></li>`,
-              )
-              .join("")}</ul>`
-          : ""
         const crumbs = [...trail, `<span aria-current="page">${e(text)}</span>`].join(separator)
         views.push(
-          `<section class="folder-view" id="${id}"><nav class="crumbs" aria-label="Breadcrumb">${crumbs}</nav><h2 class="folder-title">${e(text)}</h2>${cards}${sections(node.children)}</section>`,
+          `<section class="folder-view" id="${id}"><nav class="crumbs" aria-label="Breadcrumb">${crumbs}</nav><h2 class="folder-title">${e(text)}</h2>${blocks(node.order, cards)}</section>`,
         )
         addViews(node.children, [...trail, crumb(e(text), id)])
       }
@@ -259,21 +282,36 @@ export class LinkTreeUtil {
   }
 
   /**
-   * Where each Heading nests. A Heading nests only inside the Folder just
-   * above it, never inside a list, grid or carousel Section, and no deeper
-   * than `LINK_TREE_MAX_HEADING_DEPTH`. `depth` is the Heading's own, lowered
-   * to `max` when it asks for more; the page and the editor use it, and the
-   * server refuses a list where any Heading asks for more than its `max`.
+   * Where each entry sits. A Heading nests only inside the Folder just above
+   * it, never inside a list, grid, carousel or icons Section, and no deeper
+   * than `LINK_TREE_MAX_HEADING_DEPTH`. A Link sits in any Section still open
+   * above it, or at the top level (depth 0); placing it at a level closes the
+   * Sections deeper than that, so Links and Sections interleave at any level.
+   * A Link with no depth (pages cached, or clients written, before Links had
+   * one) joins the innermost open Section, as Links always used to. `depth` is
+   * the entry's own, lowered to `max` when it asks for more; the page and the
+   * editor use it, and the server refuses a list where any entry asks for more
+   * than its `max`.
    *
-   * @param headings - Every Heading's requested depth and layout, in page order.
-   * @returns For each Heading, its depth and the deepest it could go.
+   * @param entries - Every entry in page order: a Heading's layout and depth,
+   *   or a Link's depth.
+   * @returns For each entry, its depth and the deepest it could go.
    */
-  static headingDepths(
-    headings: { depth: number; layout: LinkTreeSectionLayout }[],
+  static placeItems(
+    entries: (
+      | { layout: LinkTreeSectionLayout; depth: number }
+      | { layout?: undefined; depth?: number }
+    )[],
   ): { depth: number; max: number }[] {
     // folders[d]: whether the open Heading at depth d is a Folder.
     const folders: boolean[] = []
-    return headings.map(({ depth, layout }) => {
+    return entries.map(({ layout, depth }) => {
+      if (layout === undefined) {
+        const max = folders.length
+        const placed = Math.min(Math.max(depth ?? max, 0), max)
+        folders.length = placed
+        return { depth: placed, max }
+      }
       let max = 0
       while (max < folders.length && folders[max] && max < LINK_TREE_MAX_HEADING_DEPTH) max++
       const placed = Math.min(Math.max(depth, 0), max)
@@ -395,7 +433,7 @@ ul{display:flex;flex-direction:column;gap:12px;list-style:none}
 .folder:hover,.card:hover,.icons a:hover{border-color:color-mix(in oklab,var(--accent) 45%,var(--line))}
 .crumbs a:hover{color:var(--fg)}}
 section.section{display:flex;flex-direction:column;gap:12px}
-.section h2,.section summary{padding:0 4px;color:var(--muted);font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.section h2,.section summary{padding:0 4px;color:var(--muted);font-size:14px;font-weight:600}
 .section summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;border-radius:10px;list-style:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .section summary::-webkit-details-marker{display:none}
 .section summary::after{content:"";flex:none;width:7px;height:7px;margin-right:4px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform 200ms var(--ease)}

@@ -21,8 +21,8 @@ import { LinkService, type PreparedLink } from "./LinkService.ts"
 
 /** One Item, ready to write: an existing Link, or a short Link still to create. */
 type PreparedItem =
-  | { label: string; link_id: string }
-  | { label: string | undefined; prepared: PreparedLink }
+  | { label: string; link_id: string; depth: number }
+  | { label: string | undefined; prepared: PreparedLink; depth: number }
   | { heading: string; collapsible: boolean; layout: LinkTreeSectionLayout; depth: number }
 
 /**
@@ -237,8 +237,8 @@ export class LinkTreeService {
    * @param inputs - The Items, in order.
    * @returns The Items, ready for `writeItems`.
    * @throws {HttpError} 400 naming each Item whose Link is missing, on another
-   *   Domain, archived, or itself a Link Tree, and each Heading nested deeper
-   *   than the Headings before it allow (only inside the Folder just above it).
+   *   Domain, archived, or itself a Link Tree, and each entry nested deeper
+   *   than the entries before it allow (`LinkTreeUtil.placeItems`).
    */
   private async prepareItems(
     domainId: string,
@@ -269,23 +269,29 @@ export class LinkTreeService {
               : null
       if (problem) issues.push({ code: "custom", path: ["items", i, "link_id"], message: problem })
     })
-    const headings = inputs.flatMap((item, i) => ("heading" in item ? [{ ...item, i }] : []))
-    LinkTreeUtil.headingDepths(headings).forEach(({ max }, h) => {
-      const { depth, i } = headings[h]
-      if (depth > max)
-        issues.push({
-          code: "custom",
-          path: ["items", i, "depth"],
-          message:
-            max === 0
+    const placed = LinkTreeUtil.placeItems(
+      inputs.map((item) =>
+        "heading" in item ? { layout: item.layout, depth: item.depth } : { depth: item.depth },
+      ),
+    )
+    placed.forEach(({ max }, i) => {
+      const item = inputs[i]
+      if (item.depth === undefined || item.depth <= max) return
+      issues.push({
+        code: "custom",
+        path: ["items", i, "depth"],
+        message:
+          "heading" in item
+            ? max === 0
               ? "a heading can only nest inside a folder heading just before it"
-              : `must be at most ${max}: a heading nests only inside the folder heading just before it`,
-        })
+              : `must be at most ${max}: a heading nests only inside the folder heading just before it`
+            : `must be at most ${max}: a link sits in a section still open above it, or at the top level`,
+      })
     })
     if (issues.length) throw HttpError.validation("request validation failed", issues)
 
     return Promise.all(
-      inputs.map(async (item): Promise<PreparedItem> => {
+      inputs.map(async (item, i): Promise<PreparedItem> => {
         if ("heading" in item) {
           return {
             heading: item.heading,
@@ -296,7 +302,11 @@ export class LinkTreeService {
         }
         if ("link_id" in item) {
           const link = byId.get(item.link_id)!
-          return { label: item.label ?? link.name ?? link.slug, link_id: item.link_id }
+          return {
+            label: item.label ?? link.name ?? link.slug,
+            link_id: item.link_id,
+            depth: placed[i].depth,
+          }
         }
         const prepared = await this.linkService.prepare({
           domain_id: domainId,
@@ -310,7 +320,7 @@ export class LinkTreeService {
           listed: false,
           rules: [],
         })
-        return { label: item.label, prepared }
+        return { label: item.label, prepared, depth: placed[i].depth }
       }),
     )
   }
@@ -359,7 +369,7 @@ export class LinkTreeService {
         link_id: linkId,
         collapsible: false,
         layout: "list" as const,
-        depth: 0,
+        depth: item.depth,
       })
     }
     if (rows.length) await tx.insertInto("link_tree_items").values(rows).execute()

@@ -32,6 +32,7 @@ import { useRouter } from "next/navigation"
 import {
   type DragEvent,
   type FormEvent,
+  type PointerEvent,
   type ReactNode,
   useEffect,
   useId,
@@ -69,15 +70,13 @@ import {
   applyDrop,
   buildOutline,
   canHoldHeadings,
-  canMoveBlockTo,
+  canPlace,
   type Drop,
-  insertHeading,
-  insertLink,
-  moveBlockTo,
-  moveLinkTo,
+  insertItem,
+  moveInto,
   type OutlineNode,
   removeBlock,
-  swapBlock,
+  stepEntry,
 } from "../lib/link-tree-outline"
 import { randomSlug } from "../lib/slug"
 import { useListDomainsQuery } from "../lib/store/domains"
@@ -90,7 +89,9 @@ import {
 /**
  * One entry while it is being edited: an existing Link, a URL that becomes one
  * on save, or a Heading that starts a Section (its `label` is the heading text).
- * A Heading's `depth` nests it inside the Folder before it.
+ * `depth` places it (`LinkTreeUtil.placeItems`): a Heading's nests it inside
+ * the Folder before it, a Link's puts it in the Section open above it at that
+ * level, or at the top.
  */
 type ItemDraft = {
   key: string
@@ -104,8 +105,9 @@ type ItemDraft = {
         domain_id: string
         icon_url: string | null
         thumbnail_url: string | null
+        depth: number
       }
-    | { kind: "url"; url: string }
+    | { kind: "url"; url: string; depth: number }
     | { kind: "heading"; collapsible: boolean; layout: LinkTreeSectionLayout; depth: number }
 }
 
@@ -427,7 +429,7 @@ function LinkTreeForm({
               <ItemsEditor
                 pageUrl={mode === "edit" && !dirty ? tree?.short_url : undefined}
                 items={draft.items}
-                onChange={(items) => set("items", placeHeadings(items))}
+                onChange={(items) => set("items", placeItems(items))}
                 domainId={domainId ?? ""}
                 full={full}
               />
@@ -692,9 +694,21 @@ function ItemsEditor({
   const draggedItem = dragging ? items.find((item) => item.key === dragging) : undefined
   const dragProps = (key: string) => ({
     draggable: armed === key,
+    // The whole card picks it up, not just the handle; a field, button or
+    // link inside it keeps its own press, so text can still be selected.
+    onPointerDown: (event: PointerEvent) => {
+      if ((event.target as HTMLElement).closest("input,textarea,a,button:not([data-handle])"))
+        return
+      event.stopPropagation()
+      setArmed(key)
+    },
+    onPointerUp: () => setArmed(null),
     onDragStart: (event: DragEvent) => {
       event.stopPropagation()
       event.dataTransfer.effectAllowed = "move"
+      // Firefox starts no drag without data. A type of its own, so dropping
+      // on a text field elsewhere pastes nothing.
+      event.dataTransfer.setData("application/x-linq-item", key)
       setDragging(key)
     },
     onDragEnd: () => {
@@ -703,10 +717,20 @@ function ItemsEditor({
       setArmed(null)
     },
   })
-  /** Accepts a drag here and shows where it would land. */
+  /**
+   * Accepts a drag here and shows where it would land, when it can land
+   * there. When it can't, the drop is refused here rather than passed to the
+   * box around, which would show a ring on a box the pointer isn't over.
+   */
+  const fits = (next: Drop) =>
+    Boolean(draggedItem) && applyDrop(items, draggedItem?.key ?? "", next) !== items
   const offer = (event: DragEvent, next: Drop) => {
-    event.preventDefault()
     event.stopPropagation()
+    if (!fits(next)) {
+      if (drop) setDrop(null)
+      return
+    }
+    event.preventDefault()
     event.dataTransfer.dropEffect = "move"
     if (drop?.key !== next.key || drop.at !== next.at) setDrop(next)
   }
@@ -723,7 +747,7 @@ function ItemsEditor({
     setDrop(null)
     setArmed(null)
   }
-  const marked = (key: string, at: Drop["at"]) =>
+  const marked = (key: string | null, at: Drop["at"]) =>
     dragging !== null && drop?.key === key && drop.at === at
   const boxName = (key: string) => {
     const item = items.find((other) => other.key === key)
@@ -736,26 +760,19 @@ function ItemsEditor({
   const destinations: Destination[] = [
     { key: null, name: "Top level", depth: 0, folder: false, icons: false },
   ]
-  const listBoxes = (nodes: OutlineNode[]) => {
-    for (const node of nodes) {
-      destinations.push({
-        key: node.key,
-        name: boxName(node.key),
-        depth: node.depth + 1,
-        folder: node.folder,
-        icons:
-          items[node.index].target.kind === "heading" &&
-          items[node.index].target.layout === "icons",
-      })
-      listBoxes(node.children)
-    }
+  // Boxes are keyed in list order, which is page order.
+  for (const node of outline.byKey.values()) {
+    const target = items[node.index].target
+    destinations.push({
+      key: node.key,
+      name: boxName(node.key),
+      depth: node.depth + 1,
+      folder: node.folder,
+      icons: target.kind === "heading" && target.layout === "icons",
+    })
   }
-  listBoxes(outline.nodes)
-  /** The box a Link sits in: the last Heading above it, or null at the top level. */
-  const containerOf = (index: number) => {
-    for (let i = index - 1; i >= 0; i--) if (items[i].target.kind === "heading") return items[i].key
-    return null
-  }
+  /** The box an entry sits in, or null at the top level. */
+  const containerOf = (key: string) => outline.parentOf.get(key)?.key ?? null
   /** Whether a box is `node` or sits inside it. */
   const within = (key: string, node: OutlineNode) => {
     for (let at = outline.byKey.get(key) ?? null; at; at = at.parent) if (at === node) return true
@@ -768,8 +785,7 @@ function ItemsEditor({
         type="button"
         ref={track(handles.current, item.key)}
         aria-label={`Reorder ${item.label || targetName(item)}. Use the arrow keys to move it.`}
-        onPointerDown={() => setArmed(item.key)}
-        onPointerUp={() => setArmed(null)}
+        data-handle
         onKeyDown={(event) => {
           const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : null
           if (step === null) return
@@ -784,24 +800,22 @@ function ItemsEditor({
     )
   }
 
+  /** One entry of a level, in list order: a Link's row or a box. */
+  function entry(index: number): ReactNode {
+    const node = outline.byKey.get(items[index].key)
+    return node ? box(node) : linkRow(index)
+  }
+
   function linkRow(index: number) {
     const item = items[index]
     if (item.target.kind === "heading") return null
     const target = item.target
-    const move = (to: number) => {
-      if (to < 0 || to >= items.length || to === index) return
-      const next = [...items]
-      next.splice(index, 1)
-      next.splice(to, 0, item)
-      onChange(next)
-    }
     return (
       <li
         key={item.key}
         {...dragProps(item.key)}
         onDragOver={(event) => {
-          if (!draggedItem || draggedItem.key === item.key || draggedItem.target.kind === "heading")
-            return
+          if (!draggedItem || draggedItem.key === item.key) return
           offer(event, { key: item.key, at: half(event) })
         }}
         onDrop={land}
@@ -812,7 +826,7 @@ function ItemsEditor({
           marked(item.key, "after") && LINE_BELOW,
         )}
       >
-        {handle(item, (step) => move(index + step))}
+        {handle(item, (step) => onChange(stepEntry(items, item.key, step)))}
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           {/* Reads as a field: a border on hover and focus, a pencil cue,
             and a muted placeholder naming the title used when it's empty. */}
@@ -855,9 +869,9 @@ function ItemsEditor({
           name={item.label || targetName(item)}
           destinations={destinations.map((d) => ({
             ...d,
-            current: d.key === containerOf(index),
+            current: d.key === containerOf(item.key),
           }))}
-          onMove={(to) => onChange(moveLinkTo(items, item.key, to))}
+          onMove={(to) => onChange(moveInto(items, item.key, to))}
         />
         <IconButton
           icon={X}
@@ -873,7 +887,7 @@ function ItemsEditor({
     if (item.target.kind !== "heading") return null
     const name = boxName(node.key)
     const holdsHeadings = canHoldHeadings(node)
-    const empty = node.links.length === 0 && node.children.length === 0
+    const empty = node.entries.length === 0
     return (
       <li
         key={item.key}
@@ -882,25 +896,25 @@ function ItemsEditor({
           "relative flex flex-col rounded-xl border transition-[opacity,box-shadow] duration-150",
           node.folder ? "bg-muted/50" : "bg-muted/20",
           dragging === item.key && "opacity-50",
-          (marked(item.key, "into") || marked(item.key, "end")) && "ring-2 ring-ring/60",
+          (marked(item.key, "first") || marked(item.key, "last")) && "ring-2 ring-ring/60",
           marked(item.key, "before") && LINE_ABOVE,
           marked(item.key, "after") && LINE_BELOW,
         )}
       >
-        {/* The header takes drops: a Link lands first in this box, a sibling box before or after it. */}
+        {/* The header takes drops: its top half lands before this box, its bottom half first
+            inside it, or after it when what's dragged can't go inside. */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: a pointer drop target only; the handle's arrow keys do the same moves from the keyboard. */}
         <div
           className="flex items-center gap-2 py-1.5 pr-1.5 pl-1"
           onDragOver={(event) => {
             if (!draggedItem || draggedItem.key === item.key) return
-            if (draggedItem.target.kind !== "heading")
-              return offer(event, { key: item.key, at: "into" })
-            if (outline.byKey.get(draggedItem.key)?.parent !== node.parent) return
-            offer(event, { key: item.key, at: half(event) })
+            if (half(event) === "before") return offer(event, { key: item.key, at: "before" })
+            const first: Drop = { key: item.key, at: "first" }
+            offer(event, fits(first) ? first : { key: item.key, at: "after" })
           }}
           onDrop={land}
         >
-          {handle(item, (step) => onChange(swapBlock(items, item.key, step)))}
+          {handle(item, (step) => onChange(stepEntry(items, item.key, step)))}
           <HeadingFields
             item={item}
             target={item.target}
@@ -917,9 +931,9 @@ function ItemsEditor({
               .map((d) => ({
                 ...d,
                 current: d.key === (node.parent?.key ?? null),
-                disabled: !canMoveBlockTo(items, item.key, d.key),
+                disabled: !canPlace(items, item.key, d.key),
               }))}
-            onMove={(to) => onChange(moveBlockTo(items, item.key, to))}
+            onMove={(to) => onChange(moveInto(items, item.key, to))}
           />
           <IconButton
             icon={X}
@@ -931,21 +945,17 @@ function ItemsEditor({
         <div
           className="flex flex-col gap-2 border-t p-2 pl-5"
           onDragOver={(event) => {
-            if (draggedItem && draggedItem.target.kind !== "heading")
-              offer(event, { key: item.key, at: "end" })
+            if (draggedItem && draggedItem.key !== item.key)
+              offer(event, { key: item.key, at: "last" })
           }}
           onDrop={land}
         >
-          {node.links.length ? (
-            <ol className="flex flex-col gap-2">{node.links.map(linkRow)}</ol>
-          ) : null}
-          {node.children.length ? (
-            <ol className="flex flex-col gap-2">{node.children.map(box)}</ol>
+          {node.entries.length ? (
+            <ol className="flex flex-col gap-2">{node.entries.map(entry)}</ol>
           ) : null}
           {empty && openBox !== node.key ? (
             <p className="px-1 text-xs text-muted-foreground">
-              Empty. Add a link{holdsHeadings ? ", a section or a folder" : ""}, or drag a link onto
-              its title.
+              Empty. Add a link{holdsHeadings ? ", a section or a folder" : ""}, or drag one here.
             </p>
           ) : null}
           {openBox === node.key ? (
@@ -954,10 +964,10 @@ function ItemsEditor({
               domainId={domainId}
               disabled={full}
               onClose={() => setAddTo(null)}
-              onAdd={(next) => add(insertLink(items, node.key, next), next.key)}
+              onAdd={(next) => add(insertItem(items, node.key, next), next.key)}
               onHeading={
                 holdsHeadings
-                  ? (next) => add(insertHeading(items, node.key, next), next.key)
+                  ? (next) => add(insertItem(items, node.key, next), next.key)
                   : undefined
               }
             />
@@ -985,32 +995,39 @@ function ItemsEditor({
           No items yet. Add a link, a section or a folder below.
         </p>
       ) : null}
-      {outline.links.length ? (
-        <ol className="flex flex-col gap-2">{outline.links.map(linkRow)}</ol>
+      {outline.entries.length ? (
+        <ol className="flex flex-col gap-2">{outline.entries.map(entry)}</ol>
       ) : null}
-      {outline.nodes.length ? (
-        <ol className="flex flex-col gap-2">{outline.nodes.map(box)}</ol>
-      ) : null}
-      {openBox === null ? (
-        <AddItem
-          title={items.length ? "Add to the top level" : "Add an item"}
-          domainId={domainId}
-          disabled={full}
-          onAdd={(next) => add(insertLink(items, null, next), next.key)}
-          onHeading={(next) => add(insertHeading(items, null, next), next.key)}
-        />
-      ) : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="cursor-pointer self-start text-muted-foreground"
-          onClick={() => setAddTo(null)}
-        >
-          <Plus />
-          Add to the top level
-        </Button>
-      )}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a pointer drop target only; the Move to menu does the same from the keyboard. */}
+      <div
+        className={cn(
+          "relative flex flex-col gap-2 rounded-lg",
+          marked(null, "last") && LINE_ABOVE,
+        )}
+        onDragOver={(event) => offer(event, { key: null, at: "last" })}
+        onDrop={land}
+      >
+        {openBox === null ? (
+          <AddItem
+            title={items.length ? "Add to the top level" : "Add an item"}
+            domainId={domainId}
+            disabled={full}
+            onAdd={(next) => add(insertItem(items, null, next), next.key)}
+            onHeading={(next) => add(insertItem(items, null, next), next.key)}
+          />
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="cursor-pointer self-start text-muted-foreground"
+            onClick={() => setAddTo(null)}
+          >
+            <Plus />
+            Add to the top level
+          </Button>
+        )}
+      </div>
     </div>
   )
 }
@@ -1060,7 +1077,7 @@ function HeadingFields({
           placeholder={name}
           maxLength={100}
           onChange={(event) => onChange({ ...item, label: event.target.value })}
-          className="h-7 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 text-xs font-semibold tracking-wide uppercase outline-none transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-muted-foreground hover:border-input focus:border-ring focus:ring-3 focus:ring-ring/50"
+          className="h-7 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 text-sm font-semibold outline-none transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:text-muted-foreground hover:border-input focus:border-ring focus:ring-3 focus:ring-ring/50"
         />
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
@@ -1193,7 +1210,11 @@ function AddItem({
     event.preventDefault()
     const value = url.trim()
     if (!value) return
-    onAdd({ key: crypto.randomUUID(), label: "", target: { kind: "url", url: withScheme(value) } })
+    onAdd({
+      key: crypto.randomUUID(),
+      label: "",
+      target: { kind: "url", url: withScheme(value), depth: 0 },
+    })
     setUrl("")
   }
 
@@ -1257,6 +1278,7 @@ function AddItem({
               domain_id: link.domain_id,
               icon_url: link.icon_url,
               thumbnail_url: link.thumbnail_url,
+              depth: 0,
             },
           })
         }
@@ -1359,6 +1381,7 @@ function draftFrom(tree: LinkTree | undefined, mode: "create" | "edit"): Draft {
             domain_id: tree?.domain_id ?? "",
             icon_url: item.link.icon_url,
             thumbnail_url: item.link.thumbnail_url,
+            depth: item.depth,
           },
         },
       ]
@@ -1388,8 +1411,8 @@ function itemInput(item: ItemDraft): LinkTreeItemInput {
   }
   const label = item.label.trim() || undefined
   return item.target.kind === "link"
-    ? { link_id: item.target.id, label }
-    : { url: item.target.url, label }
+    ? { link_id: item.target.id, label, depth: item.target.depth }
+    : { url: item.target.url, label, depth: item.target.depth }
 }
 
 function previewPage(draft: Draft): LinkTreePage {
@@ -1413,28 +1436,28 @@ function previewPage(draft: Draft): LinkTreePage {
             url: item.target.kind === "link" ? item.target.short_url : item.target.url,
             icon: item.target.kind === "link" ? item.target.icon_url : null,
             image: item.target.kind === "link" ? item.target.thumbnail_url : null,
+            depth: item.target.depth,
           },
     ),
   }
 }
 
-/** A Heading's nesting, as `LinkTreeUtil.headingDepths` reads it. */
-function headingTarget(item: ItemDraft): { depth: number; layout: LinkTreeSectionLayout } {
-  return item.target.kind === "heading" ? item.target : { depth: 0, layout: "list" }
-}
-
 /**
- * Lowers each Heading to the deepest the Headings before it allow, after a
- * move, a removal or a layout change takes its Folder away, so the draft never
- * holds a nesting the server would refuse.
+ * Lowers each entry to the deepest the entries before it allow
+ * (`LinkTreeUtil.placeItems`), after a move, a removal or a layout change
+ * takes its Folder away, so the draft never holds a nesting the server would refuse.
  */
-function placeHeadings(items: ItemDraft[]): ItemDraft[] {
-  const headings = items.filter((item) => item.target.kind === "heading")
-  const depths = LinkTreeUtil.headingDepths(headings.map(headingTarget))
-  const placed = new Map(headings.map((item, i) => [item.key, depths[i].depth]))
-  return items.map((item) =>
-    item.target.kind === "heading" && item.target.depth !== placed.get(item.key)
-      ? { ...item, target: { ...item.target, depth: placed.get(item.key) ?? 0 } }
-      : item,
+function placeItems(items: ItemDraft[]): ItemDraft[] {
+  const placed = LinkTreeUtil.placeItems(
+    items.map(({ target }) =>
+      target.kind === "heading"
+        ? { layout: target.layout, depth: target.depth }
+        : { depth: target.depth },
+    ),
+  )
+  return items.map((item, i) =>
+    item.target.depth === placed[i].depth
+      ? item
+      : { ...item, target: { ...item.target, depth: placed[i].depth } },
   )
 }

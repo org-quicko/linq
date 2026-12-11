@@ -44,11 +44,15 @@ export type LinkTreeHeading = {
   depth: number
 }
 
-/** An Item, with the Link it targets. */
+/**
+ * An Item, with the Link it targets. `depth` says which Section it sits in:
+ * 0 is the top level, d+1 the Section whose Heading is at depth d above it.
+ */
 export type LinkTreeLinkItem = {
   id: string
   type: "link"
   label: string
+  depth: number
   link: {
     id: string
     slug: string
@@ -92,12 +96,13 @@ export type LinkTreePage = LinkTreeStyle & {
 
 /**
  * One entry of a page: an Item's button, or a Heading that starts a Section.
- * `icon` and `depth` are absent from pages cached before Folders existed:
- * read as no icon and the top level; `image` from pages cached before
- * thumbnails, read as none.
+ * `icon` and a Heading's `depth` are absent from pages cached before Folders
+ * existed: read as no icon and the top level; `image` from pages cached before
+ * thumbnails, read as none; an Item's `depth` from pages cached before Items
+ * had one, read as inside the Section above it (`LinkTreeUtil.placeItems`).
  */
 export type LinkTreePageEntry =
-  | { label: string; url: string; icon?: string | null; image?: string | null }
+  | { label: string; url: string; icon?: string | null; image?: string | null; depth?: number }
   | { heading: string; collapsible: boolean; layout: LinkTreeSectionLayout; depth?: number }
 
 /** A `link_trees` row. */
@@ -113,7 +118,7 @@ export type LinkTreeItemRow = {
   link_id: string | null
   collapsible: boolean
   layout: LinkTreeSectionLayout
-  /** 0 for an Item; a Heading's nesting level. */
+  /** Its nesting level: a Heading's, or for an Item, that of the Section it sits in plus one. */
   depth: number
 }
 
