@@ -1,4 +1,4 @@
-# 0023 – A Link Tree is a Link that serves a page
+# 0024 – A Link Tree is a Link that serves a page
 
 **Status**: accepted · 2026-11-27.
 

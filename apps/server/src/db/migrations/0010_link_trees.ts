@@ -2,7 +2,7 @@ import { type Kysely, sql } from "kysely"
 
 /**
  * Adds Link Trees: a Link of type `tree` that serves a page listing Items, each
- * targeting a redirect Link on the same Domain. See resources/docs/adr/0023.
+ * targeting a redirect Link on the same Domain. See resources/docs/adr/0024.
  *
  * Every existing row becomes a `redirect`, so no data moves. `destination` turns
  * nullable, but the check keeps it set for exactly the redirect Links. The page's

@@ -6,7 +6,7 @@ import { type Kysely, sql } from "kysely"
  * one ordered list, a tree written out in order, so reordering is still a
  * single write. Which depths are allowed depends on the Headings before each
  * one, so the app checks that; the database only keeps Items at depth 0.
- * Every existing row gets depth 0, so no page changes. See resources/docs/adr/0023.
+ * Every existing row gets depth 0, so no page changes. See resources/docs/adr/0024.
  * One statement per entry, because PGlite rejects multi-statement queries.
  */
 const statements = [

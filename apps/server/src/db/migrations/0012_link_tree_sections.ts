@@ -5,7 +5,7 @@ import { type Kysely, sql } from "kysely"
  * `link_id`: it sits in the same ordered list as the Items, and the Items after
  * it, up to the next Heading, are its Section. `collapsible` folds a Section
  * behind its Heading on the page, and only a Heading can carry it. Existing
- * rows all keep their Link, so no tree changes. See resources/docs/adr/0023.
+ * rows all keep their Link, so no tree changes. See resources/docs/adr/0024.
  * One statement per entry, because PGlite rejects multi-statement queries.
  */
 const statements = [
