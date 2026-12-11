@@ -1,0 +1,154 @@
+---
+title: "Link Trees API: Create and Edit Link-in-Bio Pages"
+sidebarTitle: "Link Trees"
+description: "Create, read, and update link trees: one short link that serves a page of other short links, grouped into sections and nested folders."
+---
+
+A link tree is a [link](/api-reference/links) of type `tree`: its short URL serves a page listing other short links on the same domain instead of redirecting. See [Link Trees](/concepts/link-trees) for how the page looks and behaves.
+
+These endpoints create, read, and update a tree's page and its items. Everything else goes through `/api/v1/links`, because a tree is a link: list trees with `GET /api/v1/links?type=tree`, and archive, restore, or purge them like any link.
+
+## Items
+
+`items` is the page's whole ordered list, at most 50 entries. Each entry is one of:
+
+| Shape | Meaning |
+|---|---|
+| `{ "link_id": "…", "label"?: "…" }` | An existing active redirect link on the tree's domain. |
+| `{ "url": "https://…", "label"?: "…" }` | A destination that becomes a new short link on the tree's domain, created in the same transaction. |
+| `{ "heading": "…", "layout"?: "list", "depth"?: 0, "collapsible"?: false }` | A heading. The entries after it, up to the next heading, are its section. |
+
+Omitting `label` uses the target link's name; a `url` entry's label also names its new link.
+
+A heading's `layout` is `list`, `grid`, `carousel`, or `folder`. A **folder** shows as a card on the page and opens to a view of its own, which can hold more headings: a heading at `depth` *d*+1 nests inside the folder heading at depth *d* just before it. Depth runs from 0 (the top level) to 2. Only a folder holds headings, and a folder's own links come before the folders nested in it. A heading that breaks this returns `400` naming the entry, e.g. `items.3.depth`. `collapsible` folds a section away until a visitor opens it; it does nothing on a folder.
+
+Favicons and preview images come from each link's destination. There is nothing to set.
+
+## POST /api/v1/link-trees
+
+Create a link tree, its page, and any links its `url` entries make, in one transaction.
+
+**Minimum role:** `editor` (`create Link`)
+
+### Request body
+
+<ParamField body="domain_id" type="string" required>
+  UUID of the domain the tree and all its items live on.
+</ParamField>
+
+<ParamField body="slug" type="string">
+  Custom slug. Omit for a generated one. Permanent once created.
+</ParamField>
+
+<ParamField body="name" type="string" required>
+  The page title, and the link's name everywhere else in linq. Max 200 chars.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Shown under the title. Max 500 chars.
+</ParamField>
+
+<ParamField body="image_url" type="string | null">
+  Avatar image. `null` or omitted shows the title's initial.
+</ParamField>
+
+<ParamField body="appearance" type="string" default="auto">
+  `auto` (follows the visitor's system), `light`, or `dark`.
+</ParamField>
+
+<ParamField body="accent" type="string" default="#171717">
+  Six-digit hex colour for buttons and highlights.
+</ParamField>
+
+<ParamField body="button_style" type="string" default="filled">
+  `filled`, `outline`, or `soft`.
+</ParamField>
+
+<ParamField body="tags" type="string[]">
+  Up to 20 tags.
+</ParamField>
+
+<ParamField body="items" type="object[]">
+  The ordered list described in [Items](#items).
+</ParamField>
+
+```bash
+curl -X POST https://links.example.com/api/v1/link-trees \
+  -H "Authorization: Bearer $LINQ_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "domain_id": "018f1e2a-0001-7000-8000-000000000001",
+    "name": "Workspace",
+    "slug": "workspace",
+    "items": [
+      { "url": "https://example.com", "label": "Website" },
+      { "heading": "Design", "layout": "folder" },
+      { "link_id": "018f1e2a-0001-7000-8000-000000000042" },
+      { "heading": "Specs", "layout": "folder", "depth": 1 },
+      { "url": "https://example.com/specs/auth", "label": "Auth spec" },
+      { "heading": "Socials", "layout": "grid" },
+      { "url": "https://x.com/example", "label": "X" }
+    ]
+  }'
+```
+
+### Response — 201
+
+The created [link tree](#link-tree-object).
+
+### Errors
+
+| Status | When |
+|---|---|
+| `400` | The body does not validate, the slug is reserved, an item's link is missing, archived, on another domain, or itself a tree, or a heading's `depth` does not nest inside a folder. |
+| `404` | The domain does not exist. |
+| `409` | The slug is taken, the domain is archived, or no free slug could be allocated. |
+
+## GET /api/v1/link-trees/{id}
+
+Read a link tree with its page and items.
+
+**Minimum role:** `viewer`
+
+<ParamField path="id" type="string" required>
+  UUID of the link tree.
+</ParamField>
+
+### Response — 200
+
+The [link tree](#link-tree-object). `404` if no link tree has this id.
+
+## PATCH /api/v1/link-trees/{id}
+
+Change some of a tree's fields; anything omitted is left as it is. `slug` and `domain_id` can't change. To archive or restore a tree, use [`PATCH /api/v1/links/{id}`](/api-reference/links) with `status`.
+
+**Minimum role:** `editor` (`update Link`). Sending a `url` entry also needs `create Link`, since it makes a new link.
+
+The body takes the same fields as `POST` apart from `domain_id` and `slug`; `description` and `image_url` accept `null` to clear them.
+
+<Warning>
+  `items`, when sent, replaces the whole list. To change one entry, read the tree, edit its list, and send the whole list back.
+</Warning>
+
+### Response — 200
+
+The updated [link tree](#link-tree-object).
+
+## Link tree object
+
+A [Link object](/api-reference/links#link-object) with `type: "tree"`, plus a `tree` field:
+
+<ResponseField name="tree" type="object">
+  <Expandable title="tree">
+    <ResponseField name="image_url" type="string | null">Avatar image.</ResponseField>
+    <ResponseField name="appearance" type="string">`auto`, `light`, or `dark`.</ResponseField>
+    <ResponseField name="accent" type="string">Hex colour, lowercase.</ResponseField>
+    <ResponseField name="button_style" type="string">`filled`, `outline`, or `soft`.</ResponseField>
+    <ResponseField name="items" type="object[]">
+      The ordered list. Each entry has an `id`, a `type`, and a `label`:
+
+      - `type: "link"` carries `link`: the target link's `id`, `slug`, `short_url`, `name`, `destination`, `status`, `expires_at`, `icon_url`, and `thumbnail_url`.
+      - `type: "heading"` carries `layout`, `depth`, and `collapsible`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>

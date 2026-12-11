@@ -79,6 +79,7 @@
             "group": "Resources",
             "pages": [
               "api-reference/links",
+              "api-reference/link-trees",
               "api-reference/domains",
               "api-reference/rules",
               "api-reference/qr-codes",

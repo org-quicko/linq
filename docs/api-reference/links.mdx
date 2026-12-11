@@ -56,6 +56,10 @@ List links, paginated and filterable. Every role may call this endpoint.
   Filter by expiry state relative to now: `any`, `live` (never-expiring or future expiry), or `expired`.
 </ParamField>
 
+<ParamField query="type" type="string" default="redirect">
+  `redirect`, `tree` for [link trees](/api-reference/link-trees), or `all`.
+</ParamField>
+
 ### Response — 200
 
 <ResponseField name="data" type="Link[]">
@@ -170,6 +174,10 @@ Return only the total count of links matching a `status` filter, without fetchin
   One of `active`, `archived`, or `all`.
 </ParamField>
 
+<ParamField query="type" type="string" default="redirect">
+  `redirect`, `tree` for [link trees](/api-reference/link-trees), or `all`.
+</ParamField>
+
 ### Response — 200
 
 <ResponseField name="total" type="integer">
@@ -224,7 +232,7 @@ Update one or more mutable fields on a link. The request body is strict: `slug` 
 All fields are optional. Send only the fields you want to change.
 
 <ParamField body="destination" type="string">
-  New destination URL. Triggers a fresh metadata fetch for `name`, `description`, and `icon_url` if the caller does not also supply them.
+  New destination URL. Triggers a fresh metadata fetch for `name`, `description`, and `icon_url` if the caller does not also supply them, and replaces `thumbnail_url` with the new page's preview image (or `null`).
 </ParamField>
 
 <ParamField body="name" type="string | null">
@@ -283,6 +291,8 @@ curl -X PATCH https://links.example.com/api/v1/links/018f1e2a-0001-7000-8000-000
 ## DELETE /api/v1/links/{id}
 
 Archive a link (soft delete). The link stops redirecting — its slug becomes an orphan — but its row, visit history, and slug reservation are preserved. Reversible via `PATCH { "status": "active" }`.
+
+A link that an active [link tree](/api-reference/link-trees) lists can't be archived: the request returns `409 Conflict` naming the trees. Take it off those trees first, or archive the trees. The same applies to `PATCH { "status": "archived" }`.
 
 **Minimum role:** `admin`
 
@@ -389,8 +399,16 @@ The full Link response shape returned by all link endpoints.
   Optional description (max 500 chars).
 </ResponseField>
 
+<ResponseField name="type" type="string">
+  `redirect`, or `tree` for a [link tree](/api-reference/link-trees), whose short URL serves a page instead of redirecting.
+</ResponseField>
+
 <ResponseField name="icon_url" type="string | null">
-  Favicon or OG image URL fetched from the destination page.
+  The destination page's favicon, fetched when the link is created or its destination changes.
+</ResponseField>
+
+<ResponseField name="thumbnail_url" type="string | null">
+  The destination page's preview image (`og:image` or `twitter:image`), fetched at the same time. Link trees show it on the link's card.
 </ResponseField>
 
 <ResponseField name="tags" type="string[]">
