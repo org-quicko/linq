@@ -16,17 +16,29 @@ import { skipToken } from "@reduxjs/toolkit/query/react"
 import { cn } from "cn"
 import {
   ArrowLeft,
+  AtSign,
+  Check,
   Folder,
+  FolderInput,
   GripVertical,
-  IndentDecrease,
-  IndentIncrease,
   Link2,
+  List,
+  ListTree,
   Pencil,
   Plus,
   X,
 } from "lucide-react"
 import { useRouter } from "next/navigation"
-import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react"
+import {
+  type DragEvent,
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { CopyButton, Field } from "@/components/common"
 import { ShortLinkField } from "@/components/link-form-dialog"
 import { IconButton, LinkFilter } from "@/components/patterns"
@@ -40,12 +52,33 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { withScheme } from "../lib/api"
 import { useRun } from "../lib/hooks"
+import {
+  applyDrop,
+  buildOutline,
+  canHoldHeadings,
+  canMoveBlockTo,
+  type Drop,
+  insertHeading,
+  insertLink,
+  moveBlockTo,
+  moveLinkTo,
+  type OutlineNode,
+  removeBlock,
+  swapBlock,
+} from "../lib/link-tree-outline"
 import { randomSlug } from "../lib/slug"
 import { useListDomainsQuery } from "../lib/store/domains"
 import {
@@ -100,6 +133,7 @@ const SECTION_LAYOUTS: { value: LinkTreeSectionLayout; label: string }[] = [
   { value: "grid", label: "Grid" },
   { value: "carousel", label: "Carousel" },
   { value: "folder", label: "Folder" },
+  { value: "icons", label: "Icons" },
 ]
 
 const BUTTON_STYLES: { value: LinkTreeButtonStyle; label: string }[] = [
@@ -186,7 +220,6 @@ function LinkTreeForm({
   const initial = useMemo(() => draftFrom(tree, mode), [tree, mode])
   const [draft, setDraft] = useState<Draft>(initial)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
-  const [lastAdded, setLastAdded] = useState<string | null>(null)
   const [brokenImage, setBrokenImage] = useState<string | null>(null)
   const imageSrc = draft.image_url.trim() ? withScheme(draft.image_url.trim()) : ""
 
@@ -395,15 +428,8 @@ function LinkTreeForm({
                 pageUrl={mode === "edit" && !dirty ? tree?.short_url : undefined}
                 items={draft.items}
                 onChange={(items) => set("items", placeHeadings(items))}
-                focusKey={lastAdded}
-              />
-              <AddItem
                 domainId={domainId ?? ""}
-                disabled={full}
-                onAdd={(item) => {
-                  set("items", [...draft.items, item])
-                  setLastAdded(item.key)
-                }}
+                full={full}
               />
             </Section>
           </div>
@@ -606,25 +632,39 @@ function AccentHint({ accent, style }: { accent: string; style: LinkTreeButtonSt
 }
 
 /**
- * The ordered Items. Each row drags by its handle, and the handle also moves
- * the row with the arrow keys, so reordering never needs a pointer. No
- * reorder animation: it repeats many times in one edit.
+ * The Items, drawn as the page nests them: each Section and Folder is a box
+ * holding its Links, and a Folder also holds the boxes nested in it, so what
+ * belongs where is never a guess. Each box adds straight into itself. A Link
+ * drags, or moves with the arrow keys on its handle, through the list and
+ * into whichever box it lands in; dropping it on a box's header puts it first
+ * in that box. A box moves the same way among its siblings, taking everything
+ * inside it along. No reorder animation: it repeats many times in one edit.
  */
 function ItemsEditor({
   items,
   onChange,
-  focusKey,
   pageUrl,
+  domainId,
+  full,
 }: {
   items: ItemDraft[]
   onChange: (items: ItemDraft[]) => void
   /** The live page's URL, once the tree is saved with no edits pending. */
   pageUrl?: string
-  /** The Item just added: its title field takes focus, so naming it is the next keystroke. */
-  focusKey: string | null
+  domainId: string
+  /** The tree holds as many Items as it can. */
+  full: boolean
 }) {
   const [armed, setArmed] = useState<string | null>(null)
   const [dragging, setDragging] = useState<string | null>(null)
+  // Where a drop would land, shown while dragging. Nothing moves until the
+  // drop: moving the dragged row mid-drag remounts it in another list, and
+  // the browser cancels a drag whose source leaves the page.
+  const [drop, setDrop] = useState<Drop | null>(null)
+  // The Item just added: its title field takes focus, so naming it is the next keystroke.
+  const [focusKey, setFocusKey] = useState<string | null>(null)
+  // Where the add panel is open: a box's key, or null for the top level.
+  const [addTo, setAddTo] = useState<string | null>(null)
   const handles = useRef(new Map<string, HTMLButtonElement>())
   const titles = useRef(new Map<string, HTMLInputElement>())
 
@@ -632,152 +672,341 @@ function ItemsEditor({
     if (focusKey) titles.current.get(focusKey)?.focus()
   }, [focusKey])
 
-  if (items.length === 0) {
-    return <p className="text-sm text-muted-foreground">No items yet. Add one below.</p>
-  }
-
+  const outline = buildOutline(items)
+  // A removed box closes its panel; the top level's opens instead.
+  const openBox = addTo && outline.byKey.has(addTo) ? addTo : null
   // Computed as the page computes them, so a copied link lands on its Section.
   const headings = items.filter((item) => item.target.kind === "heading")
   const ids = LinkTreeUtil.sectionAnchors(headings.map((item) => item.label.trim()))
   const anchors = new Map(headings.map((item, i) => [item.key, ids[i]]))
-  // How far each row is indented: a Heading by its depth, an Item one step past
-  // the Folder it sits in, so a Folder's contents read as inside it.
-  const depths = LinkTreeUtil.headingDepths(headings.map(headingTarget))
-  const maxDepth = new Map(headings.map((item, i) => [item.key, depths[i].max]))
-  let current: { depth: number; layout: LinkTreeSectionLayout } | null = null
-  const indents = items.map((item) => {
-    if (item.target.kind === "heading") {
-      current = item.target
-      return item.target.depth
-    }
-    return current ? current.depth + (current.layout === "folder" ? 1 : 0) : 0
-  })
 
-  const move = (from: number, to: number) => {
-    if (to < 0 || to >= items.length || from === to) return
-    const next = [...items]
-    const [item] = next.splice(from, 1)
-    next.splice(to, 0, item)
+  const track = (map: Map<string, HTMLElement>, key: string) => (el: HTMLElement | null) => {
+    if (el) map.set(key, el)
+    else map.delete(key)
+  }
+  const add = (next: ItemDraft[], key: string) => {
     onChange(next)
+    setFocusKey(key)
+  }
+  const keepFocus = (key: string) => requestAnimationFrame(() => handles.current.get(key)?.focus())
+  const draggedItem = dragging ? items.find((item) => item.key === dragging) : undefined
+  const dragProps = (key: string) => ({
+    draggable: armed === key,
+    onDragStart: (event: DragEvent) => {
+      event.stopPropagation()
+      event.dataTransfer.effectAllowed = "move"
+      setDragging(key)
+    },
+    onDragEnd: () => {
+      setDragging(null)
+      setDrop(null)
+      setArmed(null)
+    },
+  })
+  /** Accepts a drag here and shows where it would land. */
+  const offer = (event: DragEvent, next: Drop) => {
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = "move"
+    if (drop?.key !== next.key || drop.at !== next.at) setDrop(next)
+  }
+  /** Above or below the middle of what the pointer is over. */
+  const half = (event: DragEvent): "before" | "after" => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    return event.clientY < rect.top + rect.height / 2 ? "before" : "after"
+  }
+  const land = (event: DragEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+    if (draggedItem && drop) onChange(applyDrop(items, draggedItem.key, drop))
+    setDragging(null)
+    setDrop(null)
+    setArmed(null)
+  }
+  const marked = (key: string, at: Drop["at"]) =>
+    dragging !== null && drop?.key === key && drop.at === at
+  const boxName = (key: string) => {
+    const item = items.find((other) => other.key === key)
+    const node = outline.byKey.get(key)
+    return item?.label.trim() || (node?.folder ? "folder" : "section")
   }
 
-  return (
-    <ol className="flex flex-col gap-2">
-      {items.map((item, i) => (
-        <li
-          key={item.key}
-          draggable={armed === item.key}
-          onDragStart={(event) => {
-            event.dataTransfer.effectAllowed = "move"
-            setDragging(item.key)
-          }}
+  // Every place an Item can go, in page order: the top level, then each box,
+  // indented by how deep it sits, as the Move to menu lists them.
+  const destinations: Destination[] = [{ key: null, name: "Top level", depth: 0, folder: false }]
+  const listBoxes = (nodes: OutlineNode[]) => {
+    for (const node of nodes) {
+      destinations.push({
+        key: node.key,
+        name: boxName(node.key),
+        depth: node.depth + 1,
+        folder: node.folder,
+      })
+      listBoxes(node.children)
+    }
+  }
+  listBoxes(outline.nodes)
+  /** The box a Link sits in: the last Heading above it, or null at the top level. */
+  const containerOf = (index: number) => {
+    for (let i = index - 1; i >= 0; i--) if (items[i].target.kind === "heading") return items[i].key
+    return null
+  }
+  /** Whether a box is `node` or sits inside it. */
+  const within = (key: string, node: OutlineNode) => {
+    for (let at = outline.byKey.get(key) ?? null; at; at = at.parent) if (at === node) return true
+    return false
+  }
+
+  function handle(item: ItemDraft, onKey: (step: -1 | 1) => void) {
+    return (
+      <button
+        type="button"
+        ref={track(handles.current, item.key)}
+        aria-label={`Reorder ${item.label || targetName(item)}. Use the arrow keys to move it.`}
+        onPointerDown={() => setArmed(item.key)}
+        onPointerUp={() => setArmed(null)}
+        onKeyDown={(event) => {
+          const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : null
+          if (step === null) return
+          event.preventDefault()
+          onKey(step)
+          keepFocus(item.key)
+        }}
+        className="flex h-8 w-6 shrink-0 cursor-grab items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 active:cursor-grabbing"
+      >
+        <GripVertical className="size-3.5" />
+      </button>
+    )
+  }
+
+  function linkRow(index: number) {
+    const item = items[index]
+    if (item.target.kind === "heading") return null
+    const target = item.target
+    const move = (to: number) => {
+      if (to < 0 || to >= items.length || to === index) return
+      const next = [...items]
+      next.splice(index, 1)
+      next.splice(to, 0, item)
+      onChange(next)
+    }
+    return (
+      <li
+        key={item.key}
+        {...dragProps(item.key)}
+        onDragOver={(event) => {
+          if (!draggedItem || draggedItem.key === item.key || draggedItem.target.kind === "heading")
+            return
+          offer(event, { key: item.key, at: half(event) })
+        }}
+        onDrop={land}
+        className={cn(
+          "relative flex items-center gap-2 rounded-lg border bg-card py-1.5 pr-1.5 pl-1 transition-[opacity,translate] duration-200 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none",
+          dragging === item.key && "opacity-50",
+          marked(item.key, "before") && LINE_ABOVE,
+          marked(item.key, "after") && LINE_BELOW,
+        )}
+      >
+        {handle(item, (step) => move(index + step))}
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          {/* Reads as a field: a border on hover and focus, a pencil cue,
+            and a muted placeholder naming the title used when it's empty. */}
+          <div className="group/title relative">
+            <input
+              ref={track(titles.current, item.key)}
+              aria-label={`Title for ${targetName(item)}`}
+              value={item.label}
+              placeholder={`Title (default: ${targetName(item)})`}
+              maxLength={100}
+              onChange={(event) =>
+                onChange(
+                  items.map((other) =>
+                    other.key === item.key ? { ...other, label: event.target.value } : other,
+                  ),
+                )
+              }
+              className="-ml-1.5 h-7 w-[calc(100%+0.375rem)] min-w-0 rounded-md border border-transparent bg-transparent pr-7 pl-1.5 text-sm font-medium outline-none transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:text-muted-foreground hover:border-input focus:border-ring focus:ring-3 focus:ring-ring/50"
+            />
+            <Pencil
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 right-2 size-3 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity duration-150 group-focus-within/title:opacity-0 group-hover/title:opacity-100"
+            />
+          </div>
+          <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            {target.kind === "link" ? (
+              <>
+                <Link2 className="size-3 shrink-0" />
+                <span className="truncate">{target.short_url.replace(/^https?:\/\//, "")}</span>
+              </>
+            ) : (
+              <>
+                <Plus className="size-3 shrink-0" />
+                <span className="truncate">New short link to {target.url}</span>
+              </>
+            )}
+          </span>
+        </div>
+        <MoveMenu
+          name={item.label || targetName(item)}
+          destinations={destinations.map((d) => ({
+            ...d,
+            current: d.key === containerOf(index),
+          }))}
+          onMove={(to) => onChange(moveLinkTo(items, item.key, to))}
+        />
+        <IconButton
+          icon={X}
+          label={`Remove ${item.label || targetName(item)}`}
+          onClick={() => onChange(items.filter((other) => other.key !== item.key))}
+        />
+      </li>
+    )
+  }
+
+  function box(node: OutlineNode): ReactNode {
+    const item = items[node.index]
+    if (item.target.kind !== "heading") return null
+    const name = boxName(node.key)
+    const holdsHeadings = canHoldHeadings(node)
+    const empty = node.links.length === 0 && node.children.length === 0
+    return (
+      <li
+        key={item.key}
+        {...dragProps(item.key)}
+        className={cn(
+          "relative flex flex-col rounded-xl border transition-[opacity,box-shadow] duration-150",
+          node.folder ? "bg-muted/50" : "bg-muted/20",
+          dragging === item.key && "opacity-50",
+          (marked(item.key, "into") || marked(item.key, "end")) && "ring-2 ring-ring/60",
+          marked(item.key, "before") && LINE_ABOVE,
+          marked(item.key, "after") && LINE_BELOW,
+        )}
+      >
+        {/* The header takes drops: a Link lands first in this box, a sibling box before or after it. */}
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: a pointer drop target only; the handle's arrow keys do the same moves from the keyboard. */}
+        <div
+          className="flex items-center gap-2 py-1.5 pr-1.5 pl-1"
           onDragOver={(event) => {
-            if (!dragging || dragging === item.key) return
-            event.preventDefault()
-            move(
-              items.findIndex((other) => other.key === dragging),
-              i,
-            )
+            if (!draggedItem || draggedItem.key === item.key) return
+            if (draggedItem.target.kind !== "heading")
+              return offer(event, { key: item.key, at: "into" })
+            if (outline.byKey.get(draggedItem.key)?.parent !== node.parent) return
+            offer(event, { key: item.key, at: half(event) })
           }}
-          onDragEnd={() => {
-            setDragging(null)
-            setArmed(null)
-          }}
-          className={cn(
-            "flex items-center gap-2 rounded-lg border py-1.5 pr-1.5 pl-1 transition-[opacity,translate] duration-200 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none",
-            // A Heading is tinted, so the Sections read at a glance.
-            item.target.kind === "heading" ? "mt-2 bg-muted/60 first:mt-0" : "bg-card",
-            dragging === item.key && "opacity-50",
-          )}
-          style={indents[i] ? { marginLeft: indents[i] * 20 } : undefined}
+          onDrop={land}
         >
-          <button
-            type="button"
-            ref={(el) => {
-              if (el) handles.current.set(item.key, el)
-              else handles.current.delete(item.key)
-            }}
-            aria-label={`Reorder ${item.label || targetName(item)}. Use the arrow keys to move it.`}
-            onPointerDown={() => setArmed(item.key)}
-            onPointerUp={() => setArmed(null)}
-            onKeyDown={(event) => {
-              const to = event.key === "ArrowUp" ? i - 1 : event.key === "ArrowDown" ? i + 1 : null
-              if (to === null) return
-              event.preventDefault()
-              move(i, to)
-              requestAnimationFrame(() => handles.current.get(item.key)?.focus())
-            }}
-            className="flex h-8 w-6 shrink-0 cursor-grab items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 active:cursor-grabbing"
-          >
-            <GripVertical className="size-3.5" />
-          </button>
-          {item.target.kind === "heading" ? (
-            <HeadingFields
-              item={item}
-              target={item.target}
-              maxDepth={maxDepth.get(item.key) ?? 0}
-              sectionUrl={pageUrl ? `${pageUrl}#${anchors.get(item.key)}` : undefined}
-              inputRef={(el) => {
-                if (el) titles.current.set(item.key, el)
-                else titles.current.delete(item.key)
-              }}
-              onChange={(next) =>
-                onChange(items.map((other) => (other.key === item.key ? next : other)))
+          {handle(item, (step) => onChange(swapBlock(items, item.key, step)))}
+          <HeadingFields
+            item={item}
+            target={item.target}
+            sectionUrl={pageUrl ? `${pageUrl}#${anchors.get(item.key)}` : undefined}
+            inputRef={track(titles.current, item.key)}
+            onChange={(next) =>
+              onChange(items.map((other) => (other.key === item.key ? next : other)))
+            }
+          />
+          <MoveMenu
+            name={name}
+            destinations={destinations
+              .filter((d) => d.key === null || (d.folder && !within(d.key, node)))
+              .map((d) => ({
+                ...d,
+                current: d.key === (node.parent?.key ?? null),
+                disabled: !canMoveBlockTo(items, item.key, d.key),
+              }))}
+            onMove={(to) => onChange(moveBlockTo(items, item.key, to))}
+          />
+          <IconButton
+            icon={X}
+            label={empty ? `Remove ${name}` : `Remove ${name} and everything in it`}
+            onClick={() => onChange(removeBlock(items, item.key))}
+          />
+        </div>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: a pointer drop target only; the Move to menu does the same from the keyboard. */}
+        <div
+          className="flex flex-col gap-2 border-t p-2 pl-5"
+          onDragOver={(event) => {
+            if (draggedItem && draggedItem.target.kind !== "heading")
+              offer(event, { key: item.key, at: "end" })
+          }}
+          onDrop={land}
+        >
+          {node.links.length ? (
+            <ol className="flex flex-col gap-2">{node.links.map(linkRow)}</ol>
+          ) : null}
+          {node.children.length ? (
+            <ol className="flex flex-col gap-2">{node.children.map(box)}</ol>
+          ) : null}
+          {empty && openBox !== node.key ? (
+            <p className="px-1 text-xs text-muted-foreground">
+              Empty. Add a link{holdsHeadings ? ", a section or a folder" : ""}, or drag a link onto
+              its title.
+            </p>
+          ) : null}
+          {openBox === node.key ? (
+            <AddItem
+              title={`Add to ${name}`}
+              domainId={domainId}
+              disabled={full}
+              onClose={() => setAddTo(null)}
+              onAdd={(next) => add(insertLink(items, node.key, next), next.key)}
+              onHeading={
+                holdsHeadings
+                  ? (next) => add(insertHeading(items, node.key, next), next.key)
+                  : undefined
               }
             />
           ) : (
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              {/* Reads as a field: a border on hover and focus, a pencil cue,
-                and a muted placeholder naming the title used when it's empty. */}
-              <div className="group/title relative">
-                <input
-                  ref={(el) => {
-                    if (el) titles.current.set(item.key, el)
-                    else titles.current.delete(item.key)
-                  }}
-                  aria-label={`Title for ${targetName(item)}`}
-                  value={item.label}
-                  placeholder={`Title (default: ${targetName(item)})`}
-                  maxLength={100}
-                  onChange={(event) =>
-                    onChange(
-                      items.map((other) =>
-                        other.key === item.key ? { ...other, label: event.target.value } : other,
-                      ),
-                    )
-                  }
-                  className="-ml-1.5 h-7 w-[calc(100%+0.375rem)] min-w-0 rounded-md border border-transparent bg-transparent pr-7 pl-1.5 text-sm font-medium outline-none transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:text-muted-foreground hover:border-input focus:border-ring focus:ring-3 focus:ring-ring/50"
-                />
-                <Pencil
-                  aria-hidden
-                  className="pointer-events-none absolute top-1/2 right-2 size-3 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity duration-150 group-focus-within/title:opacity-0 group-hover/title:opacity-100"
-                />
-              </div>
-              <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-                {item.target.kind === "link" ? (
-                  <>
-                    <Link2 className="size-3 shrink-0" />
-                    <span className="truncate">
-                      {item.target.short_url.replace(/^https?:\/\//, "")}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Plus className="size-3 shrink-0" />
-                    <span className="truncate">New short link to {item.target.url}</span>
-                  </>
-                )}
-              </span>
-            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="cursor-pointer self-start text-muted-foreground"
+              onClick={() => setAddTo(node.key)}
+            >
+              <Plus />
+              Add to {name}
+            </Button>
           )}
-          <IconButton
-            icon={X}
-            label={`Remove ${item.label || targetName(item)}`}
-            onClick={() => onChange(items.filter((other) => other.key !== item.key))}
-          />
-        </li>
-      ))}
-    </ol>
+        </div>
+      </li>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      {items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          No items yet. Add a link, a section or a folder below.
+        </p>
+      ) : null}
+      {outline.links.length ? (
+        <ol className="flex flex-col gap-2">{outline.links.map(linkRow)}</ol>
+      ) : null}
+      {outline.nodes.length ? (
+        <ol className="flex flex-col gap-2">{outline.nodes.map(box)}</ol>
+      ) : null}
+      {openBox === null ? (
+        <AddItem
+          title={items.length ? "Add to the top level" : "Add an item"}
+          domainId={domainId}
+          disabled={full}
+          onAdd={(next) => add(insertLink(items, null, next), next.key)}
+          onHeading={(next) => add(insertHeading(items, null, next), next.key)}
+        />
+      ) : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="cursor-pointer self-start text-muted-foreground"
+          onClick={() => setAddTo(null)}
+        >
+          <Plus />
+          Add to the top level
+        </Button>
+      )}
+    </div>
   )
 }
 
@@ -791,15 +1020,12 @@ function ItemsEditor({
 function HeadingFields({
   item,
   target,
-  maxDepth,
   sectionUrl,
   inputRef,
   onChange,
 }: {
   item: ItemDraft
   target: Extract<ItemDraft["target"], { kind: "heading" }>
-  /** The deepest the Headings before this one let it nest. */
-  maxDepth: number
   /** The live page's URL with this Section's anchor; absent until saved. */
   sectionUrl?: string
   inputRef: (el: HTMLInputElement | null) => void
@@ -809,11 +1035,18 @@ function HeadingFields({
   const setTarget = (patch: Partial<typeof target>) =>
     onChange({ ...item, target: { ...target, ...patch } })
   const folder = target.layout === "folder"
+  const icons = target.layout === "icons"
   const name = folder ? "Folder name" : "Section title"
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5 py-0.5">
       <div className="flex min-w-0 items-center gap-1">
-        {folder ? <Folder aria-hidden className="size-3.5 shrink-0 text-muted-foreground" /> : null}
+        {folder ? (
+          <Folder aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        ) : icons ? (
+          <AtSign aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        ) : (
+          <List aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        )}
         <input
           ref={inputRef}
           aria-label={name}
@@ -822,25 +1055,7 @@ function HeadingFields({
           placeholder={name}
           maxLength={100}
           onChange={(event) => onChange({ ...item, label: event.target.value })}
-          className={cn(
-            "h-7 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 text-xs font-semibold tracking-wide uppercase outline-none transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-muted-foreground hover:border-input focus:border-ring focus:ring-3 focus:ring-ring/50",
-            !folder && "-ml-1.5",
-          )}
-        />
-        {/* Nesting: a Heading moves into the Folder above it, or back out. */}
-        <IconButton
-          icon={IndentDecrease}
-          label={`Move ${item.label.trim() || "heading"} out of its folder`}
-          disabled={target.depth === 0}
-          className="size-7"
-          onClick={() => setTarget({ depth: target.depth - 1 })}
-        />
-        <IconButton
-          icon={IndentIncrease}
-          label={`Move ${item.label.trim() || "heading"} into the folder above`}
-          disabled={target.depth >= maxDepth}
-          className="size-7"
-          onClick={() => setTarget({ depth: target.depth + 1 })}
+          className="h-7 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 text-xs font-semibold tracking-wide uppercase outline-none transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-muted-foreground hover:border-input focus:border-ring focus:ring-3 focus:ring-ring/50"
         />
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
@@ -850,7 +1065,11 @@ function HeadingFields({
           options={SECTION_LAYOUTS}
           onChange={(layout) => setTarget({ layout })}
         />
-        {folder ? null : (
+        {icons ? (
+          <span className="text-xs text-muted-foreground">
+            {target.depth === 0 ? "Shown as icons under your picture" : "Shown as a row of icons"}
+          </span>
+        ) : folder ? null : (
           <label
             htmlFor={switchId}
             className="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-muted-foreground"
@@ -877,15 +1096,82 @@ function HeadingFields({
   )
 }
 
-/** Adds an Item: pick an existing short link on the tree's Domain, or paste a URL. */
+/** The insertion line a drop target shows, centred in the 8px gap beside it. */
+const LINE_ABOVE =
+  "before:pointer-events-none before:absolute before:inset-x-2 before:-top-[5px] before:h-0.5 before:rounded-full before:bg-ring"
+const LINE_BELOW =
+  "after:pointer-events-none after:absolute after:inset-x-2 after:-bottom-[5px] after:h-0.5 after:rounded-full after:bg-ring"
+
+/** A place an Item can move to: a box, or the top level (`key` null). */
+type Destination = { key: string | null; name: string; depth: number; folder: boolean }
+
+/**
+ * Moves an Item or a box to another box in one step, without dragging. The
+ * destinations read as the tree they are: each indented by how deep it sits,
+ * the current one checked, and the ones it can't go to (too deep) disabled.
+ */
+function MoveMenu({
+  name,
+  destinations,
+  onMove,
+}: {
+  name: string
+  destinations: (Destination & { current?: boolean; disabled?: boolean })[]
+  onMove: (key: string | null) => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <IconButton icon={FolderInput} label={`Move ${name} to…`} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-auto max-w-72 min-w-52">
+        <DropdownMenuLabel className="text-xs text-muted-foreground">Move to</DropdownMenuLabel>
+        {destinations.map((destination) => (
+          <DropdownMenuItem
+            key={destination.key ?? "top"}
+            disabled={destination.current || destination.disabled}
+            onSelect={() => onMove(destination.key)}
+            style={{ paddingLeft: `${0.375 + destination.depth * 0.875}rem` }}
+          >
+            {destination.key === null ? (
+              <ListTree className="text-muted-foreground" />
+            ) : destination.folder ? (
+              <Folder className="text-muted-foreground" />
+            ) : (
+              <List className="text-muted-foreground" />
+            )}
+            <span className="truncate">{destination.name}</span>
+            {destination.current ? (
+              <Check aria-label="Current" className="ml-auto text-muted-foreground" />
+            ) : null}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/**
+ * Adds to one box: pick an existing short link on the tree's Domain, or paste
+ * a URL; in a box that can hold them, start a Folder or a Section too.
+ */
 function AddItem({
+  title,
   domainId,
   disabled,
   onAdd,
+  onHeading,
+  onClose,
 }: {
+  /** Names the box the Items go into. */
+  title: string
   domainId: string
   disabled: boolean
   onAdd: (item: ItemDraft) => void
+  /** Adds a Folder or Section; absent where none can go, such as inside a Section. */
+  onHeading?: (item: ItemDraft & { target: { kind: "heading" } }) => void
+  /** Closes the panel; absent on the top level's, which stays open. */
+  onClose?: () => void
 }) {
   const [url, setUrl] = useState("")
   const urlId = useId()
@@ -907,42 +1193,34 @@ function AddItem({
   }
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-lg bg-muted/50 p-3">
+    <div className="flex flex-col gap-2.5 rounded-lg border bg-background p-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-muted-foreground">Add an item</span>
-        <div className="-my-1 flex items-center gap-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="cursor-pointer"
-            onClick={() =>
-              onAdd({
-                key: crypto.randomUUID(),
-                label: "",
-                target: { kind: "heading", collapsible: false, layout: "folder", depth: 0 },
-              })
-            }
-          >
-            <Folder />
-            Folder
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="cursor-pointer"
-            onClick={() =>
-              onAdd({
-                key: crypto.randomUUID(),
-                label: "",
-                target: { kind: "heading", collapsible: false, layout: "list", depth: 0 },
-              })
-            }
-          >
-            <Plus />
-            Section heading
-          </Button>
+        <span className="truncate text-xs font-medium text-muted-foreground">{title}</span>
+        <div className="-my-1 flex shrink-0 items-center gap-1">
+          {onHeading
+            ? (["folder", "list"] as const).map((layout) => (
+                <Button
+                  key={layout}
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="cursor-pointer"
+                  onClick={() =>
+                    onHeading({
+                      key: crypto.randomUUID(),
+                      label: "",
+                      target: { kind: "heading", collapsible: false, layout, depth: 0 },
+                    })
+                  }
+                >
+                  {layout === "folder" ? <Folder /> : <Plus />}
+                  {layout === "folder" ? "Folder" : "Section"}
+                </Button>
+              ))
+            : null}
+          {onClose ? (
+            <IconButton icon={X} label="Close" className="size-7" onClick={onClose} />
+          ) : null}
         </div>
       </div>
       <LinkFilter
