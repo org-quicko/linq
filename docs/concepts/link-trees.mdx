@@ -32,6 +32,43 @@ Each item on a tree page is an ordered entry with:
 
 Items are managed as a sub-resource of the tree link. The order of items in the response is the order they appear on the rendered page.
 
+## Groups
+
+Group links under headings, such as "Writing" or "Shop", by adding a **heading** to the item list. A heading is an entry with no target link; it starts a group, and the links after it join that group. Links before the first heading appear at the top with no title.
+
+A heading's text is optional. A group with no name shows its links with no title above them, which is useful to give a few links a different layout.
+
+A link's `depth` says where it sits: `1` (the default after a heading) puts it in the group above it, and `0` puts it back on the top level, after the group. So links and groups can come in any order. Groups don't nest.
+
+Mark a heading **collapsible** to fold its group away until a visitor taps the heading. Folding works without any script on the page, and needs a name to tap.
+
+```json
+"items": [
+  { "link_id": "<about link id>" },
+  { "heading": "Writing", "collapsible": true },
+  { "link_id": "<blog link id>" },
+  { "link_id": "<contact link id>", "depth": 0 },
+  { "heading": "", "layout": "grid" },
+  { "link_id": "<x link id>" }
+]
+```
+
+Give a heading a **layout** to change how its group draws its links: `list` (the default, one column), `grid` (tiles that fill the width), or `carousel` (a row visitors swipe sideways).
+
+```json
+{ "heading": "Shop", "layout": "carousel" }
+```
+
+Every named group also has an anchor made from its heading, such as `#shop` for "Shop", so you can link straight to it: `https://go.example.com/me#shop`. The editor's **Copy link** button on a heading copies that URL. Renaming a heading changes its anchor.
+
+In responses, each entry carries a `type` of `link` or `heading`, each heading its `layout`, and each link its `depth`. Headings count toward the 50-entry limit but not toward a tree's `item_count`. A group with no links to show (for example, because its links have expired) is left off the page.
+
+## Thumbnails
+
+When linq fetches a link's title and favicon, it also keeps the destination's preview image (its `og:image`, or `twitter:image`) as the link's `thumbnail_url`. Link trees use it as the picture above a link's label: on every tile of a `grid` or `carousel` group, and in a `list` on the links that have one, while the rest stay plain buttons. In a grid or carousel, a link without a thumbnail shows its favicon, and one with neither shows its initial.
+
+Thumbnails are fetched only when link metadata fetching is on (`LINQ_FETCH_LINK_METADATA=true`), when a link is created or its destination changes. To fetch one for an older link, choose **Refresh preview** in the link's menu on Short links, or call [`POST /api/v1/links/{id}/refresh-preview`](/api-reference/links). It fetches only the icon and preview image, and keeps the old ones when the fetch finds none.
+
 ## QR Codes
 
 Tree links support the same QR code generation as redirect links. A QR code for a tree link encodes the tree's own short URL (`https://<domain>/<slug>`), which always resolves to the hosted page. You can generate multiple QR codes per tree link, each with its own color scheme and dot/corner pattern.
@@ -46,6 +83,10 @@ Tree links support the same QR code generation as redirect links. A QR code for 
 
 When a link-preview crawler (Slack, iMessage, Twitter) hits the tree's short URL, linq detects the crawler's User-Agent and serves the same hosted HTML page — which already carries the correct Open Graph tags in its `<head>`. No separate OG-preview logic is needed; the tree page is the canonical response for all visitors, human and bot alike.
 
+## From an AI agent
+
+An agent connected over [MCP](/guides/mcp) builds and edits trees with `create_link_tree`, `get_link_tree` and `update_link_tree`, through the same API routes and checks as the Client UI.
+
 ## Link Lifecycle
 
-Tree links follow the same active → archived → purged lifecycle as redirect links. Archiving a tree link stops the hosted page from being served. Purging destroys the link row, releases the slug, and destroys all associated visit records permanently. Archiving and purging require an `admin`-role API key.
+Tree links follow the same active → archived → purged lifecycle as redirect links. A link that an active tree lists as an item can't be archived: remove it from the tree first, or archive the tree. Archiving a tree link stops the hosted page from being served. Purging destroys the link row, releases the slug, and destroys all associated visit records permanently. Archiving and purging require an `admin`-role API key.

@@ -13,6 +13,7 @@ import {
   MoreVertical,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   X,
 } from "lucide-react"
@@ -22,14 +23,19 @@ import { AppShell } from "@/components/app-shell"
 import { When } from "@/components/common"
 import { LinkFormDialog } from "@/components/link-form-dialog"
 import {
+  BulkArchiveBar,
   Collection,
   DomainPicker,
   IconButton,
   PageHeader,
   RowCard,
   RowCardTile,
+  type Selection,
+  SelectTile,
   ShortLink,
+  shortLinkText,
   Tag,
+  useSelection,
 } from "@/components/patterns"
 import { ShareMenu } from "@/components/share-menu"
 import { TagPicker } from "@/components/tag-picker"
@@ -57,7 +63,11 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group"
 import { useDebounced, useRun } from "../../lib/hooks"
-import { useArchiveLinkMutation, useLinksFeedInfiniteQuery } from "../../lib/store/links"
+import {
+  useArchiveLinkMutation,
+  useLinksFeedInfiniteQuery,
+  useRefreshLinkPreviewMutation,
+} from "../../lib/store/links"
 
 type Filters = { domain_id: string; order: "asc" | "desc" }
 const EMPTY: Filters = { domain_id: "", order: "desc" }
@@ -95,6 +105,8 @@ function LinksList({ actor }: { actor: Actor }) {
   })
 
   const rows = links.data?.pages.flatMap((page: Page<Link>) => page.data) ?? []
+  const selection = useSelection(rows)
+  const archivable = PermissionUtil.can.archiveLink(actor)
   const filtering = Boolean(settledSearch || tags.length || filters.domain_id)
 
   // A bare sentinel div, observed natively — no library. Plus an explicit
@@ -186,6 +198,9 @@ function LinksList({ actor }: { actor: Actor }) {
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
+        {archivable && rows.length > 0 ? (
+          <BulkArchiveBar selection={selection} noun="link" />
+        ) : null}
       </div>
 
       {/* Scrolls on its own; the header and toolbar above stay put. */}
@@ -200,6 +215,7 @@ function LinksList({ actor }: { actor: Actor }) {
           {(link: Link) => (
             <LinkRow
               key={link.id}
+              selection={archivable ? selection : undefined}
               actor={actor}
               link={link}
               onEdit={() => setDialog({ mode: "edit", link })}
@@ -244,16 +260,19 @@ function LinksList({ actor }: { actor: Actor }) {
 function LinkRow({
   actor,
   link,
+  selection,
   onEdit,
   onDuplicate,
 }: {
   actor: Actor
   link: Link
+  selection?: Selection
   onEdit: () => void
   onDuplicate: () => void
 }) {
   const router = useRouter()
   const [archiveLink] = useArchiveLinkMutation()
+  const [refreshPreview] = useRefreshLinkPreviewMutation()
   const { run } = useRun()
   const [confirmArchive, setConfirmArchive] = useState(false)
 
@@ -268,26 +287,28 @@ function LinkRow({
     <>
       <RowCard
         tile={
-          <RowCardTile>
-            {link.icon_url ? (
-              // biome-ignore lint/performance/noImgElement: arbitrary external favicons cannot be routed through next/image
-              <img
-                src={link.icon_url}
-                alt=""
-                className="size-4"
-                onError={(e) => {
-                  e.currentTarget.style.display = "none"
-                }}
-              />
-            ) : null}
-            {!link.icon_url ? (
-              routesDynamically ? (
-                <Globe className="size-4" />
-              ) : (
-                <Link2 className="size-4" />
-              )
-            ) : null}
-          </RowCardTile>
+          <SelectTile selection={selection} id={link.id} label={shortLinkText(link)}>
+            <RowCardTile>
+              {link.icon_url ? (
+                // biome-ignore lint/performance/noImgElement: arbitrary external favicons cannot be routed through next/image
+                <img
+                  src={link.icon_url}
+                  alt=""
+                  className="size-4"
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none"
+                  }}
+                />
+              ) : null}
+              {!link.icon_url ? (
+                routesDynamically ? (
+                  <Globe className="size-4" />
+                ) : (
+                  <Link2 className="size-4" />
+                )
+              ) : null}
+            </RowCardTile>
+          </SelectTile>
         }
         className="px-5 py-3"
         actions={
@@ -314,6 +335,24 @@ function LinkRow({
                     <DropdownMenuItem onClick={onDuplicate}>
                       <Copy />
                       Duplicate
+                    </DropdownMenuItem>
+                  ) : null}
+                  {editable && link.destination ? (
+                    <DropdownMenuItem
+                      onClick={() =>
+                        run(() => refreshPreview(link.id).unwrap(), {
+                          // Say plainly when the link still has no image, so a
+                          // grid tile showing only the favicon isn't a mystery.
+                          success: (fresh) =>
+                            fresh.thumbnail_url
+                              ? "Preview refreshed."
+                              : "Refreshed. The destination has no preview image.",
+                          fallback: "Could not refresh the preview.",
+                        })
+                      }
+                    >
+                      <RefreshCw />
+                      Refresh preview
                     </DropdownMenuItem>
                   ) : null}
                   {archivable ? (

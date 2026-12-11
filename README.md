@@ -13,9 +13,12 @@ A self-hosted platform for short links.
 - **Dynamic Links**: rules that send each visitor to the right destination.
 - **Custom domains with automatic HTTPS** through optional Caddy sync.
 - **REST API** with scoped API keys (spec in `resources/openapi/`).
+- **Link Trees**: one short link that serves a page of your other links, in
+  groups laid out as lists, grids or carousels, with each
+  destination's preview image (see `docs/concepts/link-trees.mdx`).
 - **MCP server** at `/api/mcp`, so AI agents (Claude Code, Codex, Cursor) can
-  manage links and read analytics with an API key (see `docs/guides/mcp.mdx`).
-- **Link Tree** *(coming soon)*: one hosted page for all your links.
+  manage links and link trees and read analytics with an API key (see
+  `docs/guides/mcp.mdx`).
 
 ## Getting started
 
@@ -190,7 +193,7 @@ Run fixture loading, builds, checks and browser verification sequentially.
 
 ## Documentation
 
-- [`CONTEXT.md`](CONTEXT.md): the domain vocabulary. Read it before the code.
+- [`GLOSSARY.md`](GLOSSARY.md): the domain vocabulary. Read it before the code.
 - [`resources/docs/ARCHITECTURE.md`](resources/docs/ARCHITECTURE.md): how the pieces fit together.
 - [`resources/docs/repo-map.md`](resources/docs/repo-map.md): where everything lives.
 - [`resources/docs/adr/`](resources/docs/adr/): architecture decision records.
