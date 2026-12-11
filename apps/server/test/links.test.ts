@@ -640,7 +640,7 @@ describe("link preview metadata", () => {
     expect((await res.json()).name).toBe("blocked.example")
   })
 
-  test("patch changing destination where fetch finds nothing keeps old name, description, icon_url", async () => {
+  test("patch changing destination where fetch finds nothing keeps old name and description, but drops the old icon", async () => {
     const link = await hMeta.createLink(metaAuthor.key, metaDomain, {
       destination: "https://example.com/initial",
     })
@@ -655,7 +655,8 @@ describe("link preview metadata", () => {
     const updated = await res.json()
     expect(updated.name).toBe("Fetched title")
     expect(updated.description).toBe("Fetched description")
-    expect(updated.icon_url).toBe("https://cdn.example/icon.png")
+    // The old site's favicon would misrepresent the new destination.
+    expect(updated.icon_url).toBeNull()
   })
 
   test("patch that does not touch destination never invokes the fetcher", async () => {

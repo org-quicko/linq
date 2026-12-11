@@ -232,7 +232,7 @@ Update one or more mutable fields on a link. The request body is strict: `slug` 
 All fields are optional. Send only the fields you want to change.
 
 <ParamField body="destination" type="string">
-  New destination URL. Triggers a fresh metadata fetch for `name`, `description`, and `icon_url` if the caller does not also supply them, and replaces `thumbnail_url` with the new page's preview image (or `null`).
+  New destination URL. Triggers a fresh metadata fetch for `name` and `description` if the caller does not also supply them, and replaces `icon_url` and `thumbnail_url` with the new page's favicon and preview image (or `null`).
 </ParamField>
 
 <ParamField body="name" type="string | null">

@@ -144,8 +144,8 @@ now in. Links gain `thumbnail_url` (migration 0015): the destination's
 `og:image`, else `twitter:image`, read by the same server-side fetch as its
 title and favicon (ADR 0014), so no new request leaves linq's server and
 nothing is fetched when `LINQ_FETCH_LINK_METADATA` is off. A new destination
-replaces the thumbnail, with null when the new page has none, since the old
-picture would misrepresent it. Existing Links get none until their
+replaces the thumbnail and the icon, each with null when the new page has
+none, since the old ones would misrepresent it. Existing Links get none until their
 destination changes; there is no backfill.
 
 A link's card in a Folder, a Folder card's preview tiles, and grid and
