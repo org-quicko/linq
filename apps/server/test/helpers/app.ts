@@ -22,6 +22,8 @@ export type Harness = {
   db: Db
   /** Waits for every visit the redirect has handed to this app's `VisitPipeline`. */
   flushVisits: () => Promise<void>
+  /** The app's own `fetch`, untouched: for clients (the MCP SDK's) that build their own requests. */
+  fetch: (request: Request) => Promise<Response>
   /** Calls the app over `fetch`, no socket involved. */
   request: (
     path: string,
@@ -92,6 +94,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   return {
     db,
     flushVisits: () => visitPipeline.flush(),
+    fetch: async (request) => app.fetch(request),
     request,
     createKey,
     post: (path, key, body) => request(path, { key, method: "POST", body: JSON.stringify(body) }),

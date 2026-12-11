@@ -2,6 +2,7 @@ import { z } from "zod"
 import { LINK_TYPES } from "../constants/index.ts"
 import {
   csvList,
+  listLimitSchema,
   paginationSchema,
   resourceStatusSchema,
   slugSchema,
@@ -84,3 +85,6 @@ export const linkCountQuerySchema = z.object({
   status: z.enum(["active", "archived", "all"]).default("active"),
   type: linkTypeFilterSchema,
 })
+
+/** `GET /tags`: the busiest `limit` tags, or every tag when absent. */
+export const tagListQuerySchema = z.object({ limit: listLimitSchema })

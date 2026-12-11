@@ -1,5 +1,10 @@
 import type { z } from "zod"
-import type { linkCreateSchema, linkListQuerySchema, linkPatchSchema } from "../schemas/index.ts"
+import type {
+  linkCreateSchema,
+  linkListQuerySchema,
+  linkPatchSchema,
+  tagListQuerySchema,
+} from "../schemas/index.ts"
 import type { LinkType } from "./LinkTreeType.ts"
 
 /** A link as the API returns it. */
@@ -50,6 +55,9 @@ export type LinkPatch = z.infer<typeof linkPatchSchema>
 
 /** A validated `GET /links` query. */
 export type LinkListQuery = z.infer<typeof linkListQuerySchema>
+
+/** A validated `GET /tags` query. */
+export type TagListQuery = z.infer<typeof tagListQuerySchema>
 
 /** A `links` row as the database returns it. */
 export type LinkRow = {

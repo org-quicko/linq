@@ -34,6 +34,14 @@ covers what isn't obvious from the code.
 - Neither is required to run or test linq. Don't make either a hard
   dependency.
 
+## MCP tools mirror REST routes
+
+- `POST /api/mcp` serves AI agents. Each tool in `apps/server/src/mcp/tools/`
+  dispatches to one `/api/v1` route with the caller's key
+  (`resources/docs/adr/0023`). Never give a tool its own service call or
+  permission check. Purge, key management and domain writes are deliberately
+  not tools.
+
 ## Docs conventions
 
 - `GLOSSARY.md` is glossary only: terms, no implementation detail. See

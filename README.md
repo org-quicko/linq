@@ -13,6 +13,8 @@ A self-hosted platform for short links.
 - **Dynamic Links**: rules that send each visitor to the right destination.
 - **Custom domains with automatic HTTPS** through optional Caddy sync.
 - **REST API** with scoped API keys (spec in `resources/openapi/`).
+- **MCP server** at `/api/mcp`, so AI agents (Claude Code, Codex, Cursor) can
+  manage links and read analytics with an API key (see `docs/guides/mcp.mdx`).
 - **Link Tree** *(coming soon)*: one hosted page for all your links.
 
 ## Getting started

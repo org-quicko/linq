@@ -348,19 +348,24 @@ export class LinkService {
    * archive, restore and purge; a tag no link carries any more is simply
    * absent. See resources/docs/adr/0020.
    *
+   * @param limit - Keep only the busiest this many; absent keeps every tag.
    * @returns Each tag, with how many active links carry it.
    */
-  listTags(): Promise<{ tag: string; count: number }[]> {
-    return this.db
-      .selectFrom("link_tags")
-      .innerJoin("tags", "tags.id", "link_tags.tag_id")
-      .innerJoin("links", "links.id", "link_tags.link_id")
-      .where("links.status", "=", "active")
-      .select(["tags.name as tag", (eb) => eb.fn.countAll<number>().as("count")])
-      .groupBy("tags.name")
-      .orderBy("count", "desc")
-      .orderBy("tags.name")
-      .execute()
+  listTags(limit?: number): Promise<{ tag: string; count: number }[]> {
+    return (
+      this.db
+        .selectFrom("link_tags")
+        .innerJoin("tags", "tags.id", "link_tags.tag_id")
+        .innerJoin("links", "links.id", "link_tags.link_id")
+        .where("links.status", "=", "active")
+        .select(["tags.name as tag", (eb) => eb.fn.countAll<number>().as("count")])
+        .groupBy("tags.name")
+        .orderBy("count", "desc")
+        .orderBy("tags.name")
+        // `LIMIT NULL` is PostgreSQL's "no limit".
+        .limit(limit ?? null)
+        .execute()
+    )
   }
 
   /**

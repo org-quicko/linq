@@ -300,6 +300,18 @@ The length of randomly generated slugs when no custom slug is supplied on link c
 
 </Accordion>
 
+<Accordion title="LINQ_MCP_ALLOWED_ORIGINS" icon="robot">
+
+| | |
+|---|---|
+| **Type** | Comma-separated origins |
+| **Default** | *(empty)* |
+| **Example** | `http://localhost:6274` |
+
+Browser origins allowed to call the [MCP endpoint](/guides/mcp) at `/api/mcp`. Native clients (Claude Code, Codex, Cursor) send no `Origin` header and need nothing here. A request from any origin not listed is refused with `403`, the guard against DNS rebinding that the MCP transport requires. List a browser-based client such as the MCP Inspector here. Each entry must be an exact origin (`scheme://host[:port]`, no path); linq refuses to start otherwise.
+
+</Accordion>
+
 </AccordionGroup>
 
 ---
@@ -317,6 +329,8 @@ The length of randomly generated slugs when no custom slug is supplied on link c
 | **Example** | `1000` |
 
 Maximum API requests per key per minute. Unset means no per-process rate limit is applied. For public-facing deployments, keep an edge rate limiter (e.g. Caddy, nginx, or a CDN) in front of linq as well — linq intentionally does not trust `X-Forwarded-For` headers itself.
+
+The [MCP endpoint](/guides/mcp) shares this budget: each MCP message costs one request, and each tool call one more.
 
 </Accordion>
 

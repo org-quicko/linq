@@ -24,7 +24,7 @@ All error responses share one envelope defined by the `ApiError` class in `packa
 
   <Expandable title="error fields">
     <ResponseField name="code" type="string" required>
-      A machine-readable error code. One of: `validation_failed`, `unauthorized`, `forbidden`, `not_found`, `conflict`, `rate_limited`, `internal`. Maps one-to-one to the HTTP status code.
+      A machine-readable error code. One of: `validation_failed`, `unauthorized`, `forbidden`, `not_found`, `method_not_allowed`, `conflict`, `rate_limited`, `internal`. Maps one-to-one to the HTTP status code.
     </ResponseField>
     <ResponseField name="message" type="string" required>
       A human-readable description of what went wrong. Suitable for logging; not guaranteed to be stable across releases.
@@ -60,6 +60,7 @@ The `code` string in the error body maps exactly to one HTTP status code:
 | `unauthorized` | `401` |
 | `forbidden` | `403` |
 | `not_found` | `404` |
+| `method_not_allowed` | `405` |
 | `conflict` | `409` |
 | `rate_limited` | `429` |
 | `internal` | `500` |

@@ -1,5 +1,5 @@
 import { appUrl } from "./base-path"
-import { activeServer, apiBase, disconnect } from "./servers"
+import { activeServer, apiBase, disconnect, type Server } from "./servers"
 
 /**
  * Where a disconnected visitor lands. Spelled through `appUrl` because the
@@ -22,15 +22,20 @@ export class ApiError extends Error {
 }
 
 /**
- * Calls the API of whichever server is connected, with its key attached.
+ * Calls the API of whichever server is connected, with its key attached, or
+ * of `init.server` when the caller is bound to one particular server (a key
+ * minted for that server's setup must never be minted on another).
  *
  * A 401 means that server's key was revoked, expired, or its user was disabled,
  * and there is no refresh flow to attempt. The connection is dropped, but the
  * record is kept: the URL the user typed is still good, only the key is not, so
  * throwing it away would make them retype something that was never wrong.
  */
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const server = activeServer()
+export async function api<T>(
+  path: string,
+  { server: bound, ...init }: RequestInit & { server?: Server } = {},
+): Promise<T> {
+  const server = bound ?? activeServer()
   // No connection means no address to call: there is no origin this build can
   // assume. Treated like a 401, because the outcome for the reader is the same.
   if (!server) {
@@ -45,9 +50,19 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${apiBase(server)}${path}`, { ...init, headers })
 
   if (res.status === 401) {
-    disconnect()
-    const unauthorizedLanding = appUrl("/?reason=unauthorized")
-    if (window.location.pathname !== LANDING_PATH) window.location.href = unauthorizedLanding
+    // Only the active connection is dropped, and only when it is the one the
+    // 401 was for: a call bound to another server reports its error instead.
+    const active = activeServer()
+    const isActive =
+      active !== null &&
+      active.id === server.id &&
+      active.apiUrl === server.apiUrl &&
+      active.apiKey === server.apiKey
+    if (isActive) {
+      disconnect()
+      const unauthorizedLanding = appUrl("/?reason=unauthorized")
+      if (window.location.pathname !== LANDING_PATH) window.location.href = unauthorizedLanding
+    }
     throw new ApiError(401, "unauthorized", "That API key is no longer valid.")
   }
 
