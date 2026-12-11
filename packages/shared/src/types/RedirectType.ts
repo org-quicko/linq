@@ -42,9 +42,28 @@ export type ResolvedTarget = {
  * mutation arrives to clear it.
  */
 export type ResolvedLinkTree = Omit<LinkTreePage, "items"> & {
-  items: (
-    | { label: string; url: string; expires_at: number | null }
-    // `layout` is absent from pages cached before Section layouts existed: read as "list".
-    | { heading: string; collapsible: boolean; layout?: LinkTreeSectionLayout }
-  )[]
+  items: (ResolvedLinkTreeItem | ResolvedLinkTreeHeading)[]
+}
+
+/**
+ * An Item as cached. `icon_url` is absent from pages cached before Folders
+ * existed, and `thumbnail_url` from those cached before thumbnails: read as none.
+ */
+type ResolvedLinkTreeItem = {
+  label: string
+  url: string
+  expires_at: number | null
+  icon_url?: string | null
+  thumbnail_url?: string | null
+}
+
+/**
+ * A Heading as cached. `layout` is absent from pages cached before Section
+ * layouts existed, read as "list"; `depth` from those cached before Folders, read as 0.
+ */
+type ResolvedLinkTreeHeading = {
+  heading: string
+  collapsible: boolean
+  layout?: LinkTreeSectionLayout
+  depth?: number
 }

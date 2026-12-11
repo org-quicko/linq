@@ -196,7 +196,14 @@ export class RedirectController {
       "heading" in item
         ? [{ ...item, layout: item.layout ?? "list" }]
         : item.expires_at === null || item.expires_at > now
-          ? [{ label: item.label, url: item.url }]
+          ? [
+              {
+                label: item.label,
+                url: item.url,
+                icon: item.icon_url ?? null,
+                image: item.thumbnail_url ?? null,
+              },
+            ]
           : [],
     )
     c.header("cache-control", "no-store")

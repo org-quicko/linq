@@ -14,7 +14,17 @@ import {
 } from "@linq/shared"
 import { skipToken } from "@reduxjs/toolkit/query/react"
 import { cn } from "cn"
-import { ArrowLeft, GripVertical, Link2, Pencil, Plus, X } from "lucide-react"
+import {
+  ArrowLeft,
+  Folder,
+  GripVertical,
+  IndentDecrease,
+  IndentIncrease,
+  Link2,
+  Pencil,
+  Plus,
+  X,
+} from "lucide-react"
 import { useRouter } from "next/navigation"
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react"
 import { CopyButton, Field } from "@/components/common"
@@ -47,14 +57,23 @@ import {
 /**
  * One entry while it is being edited: an existing Link, a URL that becomes one
  * on save, or a Heading that starts a Section (its `label` is the heading text).
+ * A Heading's `depth` nests it inside the Folder before it.
  */
 type ItemDraft = {
   key: string
   label: string
   target:
-    | { kind: "link"; id: string; name: string; short_url: string; domain_id: string }
+    | {
+        kind: "link"
+        id: string
+        name: string
+        short_url: string
+        domain_id: string
+        icon_url: string | null
+        thumbnail_url: string | null
+      }
     | { kind: "url"; url: string }
-    | { kind: "heading"; collapsible: boolean; layout: LinkTreeSectionLayout }
+    | { kind: "heading"; collapsible: boolean; layout: LinkTreeSectionLayout; depth: number }
 }
 
 type Draft = {
@@ -80,6 +99,7 @@ const SECTION_LAYOUTS: { value: LinkTreeSectionLayout; label: string }[] = [
   { value: "list", label: "List" },
   { value: "grid", label: "Grid" },
   { value: "carousel", label: "Carousel" },
+  { value: "folder", label: "Folder" },
 ]
 
 const BUTTON_STYLES: { value: LinkTreeButtonStyle; label: string }[] = [
@@ -374,7 +394,7 @@ function LinkTreeForm({
               <ItemsEditor
                 pageUrl={mode === "edit" && !dirty ? tree?.short_url : undefined}
                 items={draft.items}
-                onChange={(items) => set("items", items)}
+                onChange={(items) => set("items", placeHeadings(items))}
                 focusKey={lastAdded}
               />
               <AddItem
@@ -620,6 +640,18 @@ function ItemsEditor({
   const headings = items.filter((item) => item.target.kind === "heading")
   const ids = LinkTreeUtil.sectionAnchors(headings.map((item) => item.label.trim()))
   const anchors = new Map(headings.map((item, i) => [item.key, ids[i]]))
+  // How far each row is indented: a Heading by its depth, an Item one step past
+  // the Folder it sits in, so a Folder's contents read as inside it.
+  const depths = LinkTreeUtil.headingDepths(headings.map(headingTarget))
+  const maxDepth = new Map(headings.map((item, i) => [item.key, depths[i].max]))
+  let current: { depth: number; layout: LinkTreeSectionLayout } | null = null
+  const indents = items.map((item) => {
+    if (item.target.kind === "heading") {
+      current = item.target
+      return item.target.depth
+    }
+    return current ? current.depth + (current.layout === "folder" ? 1 : 0) : 0
+  })
 
   const move = (from: number, to: number) => {
     if (to < 0 || to >= items.length || from === to) return
@@ -657,6 +689,7 @@ function ItemsEditor({
             item.target.kind === "heading" ? "mt-2 bg-muted/60 first:mt-0" : "bg-card",
             dragging === item.key && "opacity-50",
           )}
+          style={indents[i] ? { marginLeft: indents[i] * 20 } : undefined}
         >
           <button
             type="button"
@@ -682,6 +715,7 @@ function ItemsEditor({
             <HeadingFields
               item={item}
               target={item.target}
+              maxDepth={maxDepth.get(item.key) ?? 0}
               sectionUrl={pageUrl ? `${pageUrl}#${anchors.get(item.key)}` : undefined}
               inputRef={(el) => {
                 if (el) titles.current.set(item.key, el)
@@ -748,20 +782,24 @@ function ItemsEditor({
 }
 
 /**
- * A Heading's row: its text, how its Section lays out, whether it folds away,
- * and a link straight to it. The text is required; Save stays disabled while
- * it is blank. The link is offered only once the tree is saved as shown, since
+ * A Heading's row: its text, how its Section lays out, whether it folds away
+ * (not a Folder, which opens to its own view instead), how deep it nests, and
+ * a link straight to it. The text is required; Save stays disabled while it is
+ * blank. The link is offered only once the tree is saved as shown, since
  * before that the anchor may not exist on the live page.
  */
 function HeadingFields({
   item,
   target,
+  maxDepth,
   sectionUrl,
   inputRef,
   onChange,
 }: {
   item: ItemDraft
   target: Extract<ItemDraft["target"], { kind: "heading" }>
+  /** The deepest the Headings before this one let it nest. */
+  maxDepth: number
   /** The live page's URL with this Section's anchor; absent until saved. */
   sectionUrl?: string
   inputRef: (el: HTMLInputElement | null) => void
@@ -770,18 +808,41 @@ function HeadingFields({
   const switchId = useId()
   const setTarget = (patch: Partial<typeof target>) =>
     onChange({ ...item, target: { ...target, ...patch } })
+  const folder = target.layout === "folder"
+  const name = folder ? "Folder name" : "Section title"
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5 py-0.5">
-      <input
-        ref={inputRef}
-        aria-label="Section title"
-        aria-invalid={!item.label.trim() || undefined}
-        value={item.label}
-        placeholder="Section title"
-        maxLength={100}
-        onChange={(event) => onChange({ ...item, label: event.target.value })}
-        className="-ml-1.5 h-7 min-w-0 rounded-md border border-transparent bg-transparent px-1.5 text-xs font-semibold tracking-wide uppercase outline-none transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-muted-foreground hover:border-input focus:border-ring focus:ring-3 focus:ring-ring/50"
-      />
+      <div className="flex min-w-0 items-center gap-1">
+        {folder ? <Folder aria-hidden className="size-3.5 shrink-0 text-muted-foreground" /> : null}
+        <input
+          ref={inputRef}
+          aria-label={name}
+          aria-invalid={!item.label.trim() || undefined}
+          value={item.label}
+          placeholder={name}
+          maxLength={100}
+          onChange={(event) => onChange({ ...item, label: event.target.value })}
+          className={cn(
+            "h-7 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 text-xs font-semibold tracking-wide uppercase outline-none transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-muted-foreground hover:border-input focus:border-ring focus:ring-3 focus:ring-ring/50",
+            !folder && "-ml-1.5",
+          )}
+        />
+        {/* Nesting: a Heading moves into the Folder above it, or back out. */}
+        <IconButton
+          icon={IndentDecrease}
+          label={`Move ${item.label.trim() || "heading"} out of its folder`}
+          disabled={target.depth === 0}
+          className="size-7"
+          onClick={() => setTarget({ depth: target.depth - 1 })}
+        />
+        <IconButton
+          icon={IndentIncrease}
+          label={`Move ${item.label.trim() || "heading"} into the folder above`}
+          disabled={target.depth >= maxDepth}
+          className="size-7"
+          onClick={() => setTarget({ depth: target.depth + 1 })}
+        />
+      </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
         <Segmented
           label="Section layout"
@@ -789,19 +850,21 @@ function HeadingFields({
           options={SECTION_LAYOUTS}
           onChange={(layout) => setTarget({ layout })}
         />
-        <label
-          htmlFor={switchId}
-          className="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-muted-foreground"
-        >
-          <Switch
-            id={switchId}
-            size="sm"
-            checked={target.collapsible}
-            onCheckedChange={(on) => setTarget({ collapsible: on })}
-            className="cursor-pointer"
-          />
-          Collapsible
-        </label>
+        {folder ? null : (
+          <label
+            htmlFor={switchId}
+            className="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-muted-foreground"
+          >
+            <Switch
+              id={switchId}
+              size="sm"
+              checked={target.collapsible}
+              onCheckedChange={(on) => setTarget({ collapsible: on })}
+              className="cursor-pointer"
+            />
+            Collapsible
+          </label>
+        )}
         <span className="ml-auto">
           {sectionUrl ? (
             <CopyButton value={sectionUrl} label="Copy link" />
@@ -847,22 +910,40 @@ function AddItem({
     <div className="flex flex-col gap-2.5 rounded-lg bg-muted/50 p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-muted-foreground">Add an item</span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="-my-1 cursor-pointer"
-          onClick={() =>
-            onAdd({
-              key: crypto.randomUUID(),
-              label: "",
-              target: { kind: "heading", collapsible: false, layout: "list" },
-            })
-          }
-        >
-          <Plus />
-          Section heading
-        </Button>
+        <div className="-my-1 flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="cursor-pointer"
+            onClick={() =>
+              onAdd({
+                key: crypto.randomUUID(),
+                label: "",
+                target: { kind: "heading", collapsible: false, layout: "folder", depth: 0 },
+              })
+            }
+          >
+            <Folder />
+            Folder
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="cursor-pointer"
+            onClick={() =>
+              onAdd({
+                key: crypto.randomUUID(),
+                label: "",
+                target: { kind: "heading", collapsible: false, layout: "list", depth: 0 },
+              })
+            }
+          >
+            <Plus />
+            Section heading
+          </Button>
+        </div>
       </div>
       <LinkFilter
         value=""
@@ -883,6 +964,8 @@ function AddItem({
               name,
               short_url: link.short_url,
               domain_id: link.domain_id,
+              icon_url: link.icon_url,
+              thumbnail_url: link.thumbnail_url,
             },
           })
         }
@@ -921,9 +1004,17 @@ function AddItem({
  * sandboxed frame. The sandbox allows neither scripts nor popups, and the
  * injected `<base target="_blank">` turns every Item click into a blocked
  * popup, so the preview stays put while still scrolling and showing hover.
+ * Its `href` is the frame's own address: a srcdoc frame otherwise resolves
+ * links against this page, so a Folder's `#anchor` would load the Client UI
+ * inside the phone instead of opening the Folder. The injected style hides
+ * the frame's scrollbar; the preview still scrolls.
  */
 function PhonePreview({ page }: { page: LinkTreePage }) {
-  const html = LinkTreeUtil.renderPage(page).replace("<head>", '<head><base target="_blank">')
+  const html = LinkTreeUtil.renderPage(page).replace(
+    "<head>",
+    // The phone frame scrolls without a visible scrollbar, as a phone does.
+    '<head><base href="about:srcdoc" target="_blank"><style>html{scrollbar-width:none}html::-webkit-scrollbar{display:none}</style>',
+  )
   return (
     <div className="mx-auto w-[300px] overflow-hidden rounded-[28px] border-[6px] border-foreground/90 bg-background shadow-panel">
       <iframe
@@ -954,7 +1045,12 @@ function draftFrom(tree: LinkTree | undefined, mode: "create" | "edit"): Draft {
           {
             key: item.id,
             label: item.label,
-            target: { kind: "heading", collapsible: item.collapsible, layout: item.layout },
+            target: {
+              kind: "heading",
+              collapsible: item.collapsible,
+              layout: item.layout,
+              depth: item.depth,
+            },
           },
         ]
       }
@@ -970,6 +1066,8 @@ function draftFrom(tree: LinkTree | undefined, mode: "create" | "edit"): Draft {
             name: item.link.name ?? item.link.slug,
             short_url: item.link.short_url,
             domain_id: tree?.domain_id ?? "",
+            icon_url: item.link.icon_url,
+            thumbnail_url: item.link.thumbnail_url,
           },
         },
       ]
@@ -994,6 +1092,7 @@ function itemInput(item: ItemDraft): LinkTreeItemInput {
       heading: item.label.trim(),
       collapsible: item.target.collapsible,
       layout: item.target.layout,
+      depth: item.target.depth,
     }
   }
   const label = item.label.trim() || undefined
@@ -1013,14 +1112,38 @@ function previewPage(draft: Draft): LinkTreePage {
     items: draft.items.map((item) =>
       item.target.kind === "heading"
         ? {
-            heading: item.label.trim() || "Section",
+            heading: item.label.trim() || (item.target.layout === "folder" ? "Folder" : "Section"),
             collapsible: item.target.collapsible,
             layout: item.target.layout,
+            depth: item.target.depth,
           }
         : {
             label: item.label.trim() || targetName(item),
             url: item.target.kind === "link" ? item.target.short_url : item.target.url,
+            icon: item.target.kind === "link" ? item.target.icon_url : null,
+            image: item.target.kind === "link" ? item.target.thumbnail_url : null,
           },
     ),
   }
+}
+
+/** A Heading's nesting, as `LinkTreeUtil.headingDepths` reads it. */
+function headingTarget(item: ItemDraft): { depth: number; layout: LinkTreeSectionLayout } {
+  return item.target.kind === "heading" ? item.target : { depth: 0, layout: "list" }
+}
+
+/**
+ * Lowers each Heading to the deepest the Headings before it allow, after a
+ * move, a removal or a layout change takes its Folder away, so the draft never
+ * holds a nesting the server would refuse.
+ */
+function placeHeadings(items: ItemDraft[]): ItemDraft[] {
+  const headings = items.filter((item) => item.target.kind === "heading")
+  const depths = LinkTreeUtil.headingDepths(headings.map(headingTarget))
+  const placed = new Map(headings.map((item, i) => [item.key, depths[i].depth]))
+  return items.map((item) =>
+    item.target.kind === "heading" && item.target.depth !== placed.get(item.key)
+      ? { ...item, target: { ...item.target, depth: placed.get(item.key) ?? 0 } }
+      : item,
+  )
 }

@@ -3,6 +3,7 @@ import {
   LINK_TREE_APPEARANCES,
   LINK_TREE_BUTTON_STYLES,
   LINK_TREE_DEFAULT_ACCENT,
+  LINK_TREE_MAX_HEADING_DEPTH,
   LINK_TREE_MAX_ITEMS,
   LINK_TREE_SECTION_LAYOUTS,
 } from "../constants/index.ts"
@@ -22,8 +23,10 @@ const itemLabelSchema = z.string().trim().min(1).max(100)
  * that becomes a new short Link there, or a Heading that starts a Section.
  * Strict, so an object carrying two shapes is a 400 rather than silently
  * matching the first branch. Omitting `label` uses the target Link's name.
- * A collapsible Heading folds its Section away until a visitor opens it, and
- * `layout` picks how its Section's Items are drawn.
+ * A collapsible Heading folds its Section away until a visitor opens it,
+ * `layout` picks how its Section's Items are drawn, and `depth` nests it inside
+ * the Folder before it. Whether that Folder exists depends on the whole list,
+ * so `LinkTreeService` checks it.
  */
 export const linkTreeItemInputSchema = z.union([
   z.strictObject({ label: itemLabelSchema.optional(), link_id: uuidSchema }),
@@ -32,6 +35,7 @@ export const linkTreeItemInputSchema = z.union([
     heading: itemLabelSchema,
     collapsible: z.boolean().default(false),
     layout: z.enum(LINK_TREE_SECTION_LAYOUTS).default("list"),
+    depth: z.number().int().min(0).max(LINK_TREE_MAX_HEADING_DEPTH).default(0),
   }),
 ])
 

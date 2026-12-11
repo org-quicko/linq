@@ -108,3 +108,51 @@ Anchors cost nothing on the hot path and need no new routes or Visit handling.
 The trade-off: renaming a Heading changes its anchor, and folded Sections open
 on arrival only in browsers that reveal a fragment's `<details>` ancestors.
 
+
+## Amendment – 2026-12-11: Folders
+
+A Heading can take a fourth layout, `folder`, and a `depth` (migration 0014),
+so a tree can catalogue its Links Figma-style. A Folder shows on the page as a
+card that previews its first three entries and counts its Links, and opens to
+a view of its own, with breadcrumbs back up. Folders nest up to three levels
+(`LINK_TREE_MAX_HEADING_DEPTH`).
+
+Nesting is a `depth` on the Heading, not a `parent_id`. The list stays one
+ordered list, a tree written out in order: a Heading at depth `d` sits inside
+the nearest Folder before it at depth `d - 1`. This keeps the Sections
+amendment's reasons intact: reordering is still one write, and the cached page
+and the 50-entry cap need no new shape. The cost is that a Heading's depth is
+only valid relative to the Headings before it, which a column check can't
+express. `LinkTreeUtil.headingDepths` is the one rule: the server refuses a
+list that breaks it, and the page and the editor lower a Heading to the depth
+it allows. A Folder's own Items have to come before the Folders nested in it,
+and moving a Folder's Heading doesn't move its contents.
+
+Folder views open through CSS `:target` on the Folder's anchor, so the page
+still runs no script and its CSP is unchanged. A browser without `:has()` shows
+the opened view below the home content instead of in its place.
+
+A card shows the target Link's favicon (`icon_url`, already stored from the
+link metadata fetch). Each cached Item now carries its `icon_url`. Pages
+cached before Folders carry no depth or icon, and render every Heading at the
+top level.
+
+## Amendment – 2026-12-11: Thumbnails
+
+The showcase cards the layouts amendment left out, for want of an image, are
+now in. Links gain `thumbnail_url` (migration 0015): the destination's
+`og:image`, else `twitter:image`, read by the same server-side fetch as its
+title and favicon (ADR 0014), so no new request leaves linq's server and
+nothing is fetched when `LINQ_FETCH_LINK_METADATA` is off. A new destination
+replaces the thumbnail, with null when the new page has none, since the old
+picture would misrepresent it. Existing Links get none until their
+destination changes; there is no backfill.
+
+A link's card in a Folder, a Folder card's preview tiles, and grid and
+carousel Sections whose Links have pictures show the thumbnail, else the
+favicon, else the label's initial; list Sections keep their text buttons. Both
+pictures are CSS backgrounds, the favicon layered beneath the thumbnail,
+because the page has no script to hide an `<img>` that fails: a failed picture
+leaves the favicon or a plain tile instead of a broken-image icon. Visitors'
+browsers load these images from the destination's own hosts, as they already
+did favicons; the CSP's `img-src http: https: data:` allows it.

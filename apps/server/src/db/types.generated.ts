@@ -49,6 +49,7 @@ export interface DB {
     name: string | null
     description: string | null
     icon_url: string | null
+    thumbnail_url: string | null
     forward_query_params: Generated<boolean>
     preset_params: ColumnType<any, any, any>
     status: Generated<"active" | "archived">
@@ -72,7 +73,8 @@ export interface DB {
     /** Null for a Heading. */
     link_id: string | null
     collapsible: Generated<boolean>
-    layout: Generated<"list" | "grid" | "carousel">
+    layout: Generated<"list" | "grid" | "carousel" | "folder">
+    depth: Generated<number>
   }
   rules: {
     id: Generated<string>

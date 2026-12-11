@@ -2760,6 +2760,7 @@
           "name",
           "description",
           "icon_url",
+          "thumbnail_url",
           "tags",
           "forward_query_params",
           "preset_params",
@@ -2828,6 +2829,14 @@
               "null"
             ],
             "format": "uri"
+          },
+          "thumbnail_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri",
+            "description": "The destination's preview image (its og:image or twitter:image), fetched with its title. Shown on the link's card on a link tree."
           },
           "tags": {
             "type": "array",

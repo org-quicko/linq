@@ -1,13 +1,14 @@
-import type {
-  Cache,
-  LinkRow,
-  LinkTree,
-  LinkTreeCreateInput,
-  LinkTreeItemInput,
-  LinkTreeItemJoinedRow,
-  LinkTreePatch,
-  LinkTreeRow,
-  LinkTreeSectionLayout,
+import {
+  type Cache,
+  type LinkRow,
+  type LinkTree,
+  type LinkTreeCreateInput,
+  type LinkTreeItemInput,
+  type LinkTreeItemJoinedRow,
+  type LinkTreePatch,
+  type LinkTreeRow,
+  type LinkTreeSectionLayout,
+  LinkTreeUtil,
 } from "@linq/shared"
 import {
   LinkTreeCreateInputToLinkInsertConverter,
@@ -22,7 +23,7 @@ import { LinkService, type PreparedLink } from "./LinkService.ts"
 type PreparedItem =
   | { label: string; link_id: string }
   | { label: string | undefined; prepared: PreparedLink }
-  | { heading: string; collapsible: boolean; layout: LinkTreeSectionLayout }
+  | { heading: string; collapsible: boolean; layout: LinkTreeSectionLayout; depth: number }
 
 /**
  * Link Trees: a Link of type `tree`, its page settings and its ordered Items.
@@ -212,10 +213,13 @@ export class LinkTreeService {
         "link_tree_items.label",
         "link_tree_items.collapsible",
         "link_tree_items.layout",
+        "link_tree_items.depth",
         "link_tree_items.link_id",
         "links.slug",
         "links.name",
         "links.destination",
+        "links.icon_url",
+        "links.thumbnail_url",
         "links.status",
         "links.expires_at",
         "domains.host as domain_host",
@@ -233,7 +237,8 @@ export class LinkTreeService {
    * @param inputs - The Items, in order.
    * @returns The Items, ready for `writeItems`.
    * @throws {HttpError} 400 naming each Item whose Link is missing, on another
-   *   Domain, archived, or itself a Link Tree.
+   *   Domain, archived, or itself a Link Tree, and each Heading nested deeper
+   *   than the Headings before it allow (only inside the Folder just above it).
    */
   private async prepareItems(
     domainId: string,
@@ -264,12 +269,30 @@ export class LinkTreeService {
               : null
       if (problem) issues.push({ code: "custom", path: ["items", i, "link_id"], message: problem })
     })
+    const headings = inputs.flatMap((item, i) => ("heading" in item ? [{ ...item, i }] : []))
+    LinkTreeUtil.headingDepths(headings).forEach(({ max }, h) => {
+      const { depth, i } = headings[h]
+      if (depth > max)
+        issues.push({
+          code: "custom",
+          path: ["items", i, "depth"],
+          message:
+            max === 0
+              ? "a heading can only nest inside a folder heading just before it"
+              : `must be at most ${max}: a heading nests only inside the folder heading just before it`,
+        })
+    })
     if (issues.length) throw HttpError.validation("request validation failed", issues)
 
     return Promise.all(
       inputs.map(async (item): Promise<PreparedItem> => {
         if ("heading" in item) {
-          return { heading: item.heading, collapsible: item.collapsible, layout: item.layout }
+          return {
+            heading: item.heading,
+            collapsible: item.collapsible,
+            layout: item.layout,
+            depth: item.depth,
+          }
         }
         if ("link_id" in item) {
           const link = byId.get(item.link_id)!
@@ -313,6 +336,7 @@ export class LinkTreeService {
           link_id: null,
           collapsible: item.collapsible,
           layout: item.layout,
+          depth: item.depth,
         })
         continue
       }
@@ -335,6 +359,7 @@ export class LinkTreeService {
         link_id: linkId,
         collapsible: false,
         layout: "list" as const,
+        depth: 0,
       })
     }
     if (rows.length) await tx.insertInto("link_tree_items").values(rows).execute()

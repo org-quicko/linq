@@ -387,6 +387,58 @@ describe("the public page", () => {
     expect(bad.status).toBe(400)
   })
 
+  test("Folders nest through the API and open to their own views on the page", async () => {
+    const app = await h.createLink(editor.key, domain, { name: "App" })
+    const spec = await h.createLink(editor.key, domain, { name: "Spec" })
+    const tree = await createTree({
+      slug: "foldered",
+      items: [
+        { heading: "Design", layout: "folder" },
+        { link_id: app.id },
+        { heading: "Specs", layout: "folder", depth: 1 },
+        { link_id: spec.id },
+      ],
+    })
+    expect(tree.item_count).toBe(2)
+    expect(tree.tree.items[2]).toMatchObject({ type: "heading", layout: "folder", depth: 1 })
+    expect(tree.tree.items[1]).toMatchObject({ type: "link", link: { icon_url: null } })
+
+    const html = await (await page("foldered")).text()
+    expect(html).toContain('<a class="folder" href="#design" target="_self">')
+    expect(html).toContain('<section class="folder-view" id="specs">')
+    expect(html).toMatch(/id="specs">.*<a class="card" href="\/[^"]+">.*>Spec</)
+  })
+
+  test("a Heading nests only inside the Folder just before it", async () => {
+    const link = await h.createLink(editor.key, domain)
+    const orphan = await h.post("/api/v1/link-trees", editor.key, {
+      domain_id: domain,
+      name: "Orphan",
+      items: [{ heading: "Deep", depth: 1 }, { link_id: link.id }],
+    })
+    expect(orphan.status).toBe(400)
+    expect(await orphan.text()).toContain("depth")
+
+    const underList = await h.post("/api/v1/link-trees", editor.key, {
+      domain_id: domain,
+      name: "Under a list",
+      items: [{ heading: "List" }, { heading: "Child", layout: "folder", depth: 1 }],
+    })
+    expect(underList.status).toBe(400)
+
+    const tooDeep = await h.post("/api/v1/link-trees", editor.key, {
+      domain_id: domain,
+      name: "Too deep",
+      items: [
+        { heading: "A", layout: "folder" },
+        { heading: "B", layout: "folder", depth: 1 },
+        { heading: "C", layout: "folder", depth: 2 },
+        { heading: "D", layout: "folder", depth: 3 },
+      ],
+    })
+    expect(tooDeep.status).toBe(400)
+  })
+
   test("a Heading is its own shape: it can't carry a link or a URL", async () => {
     const link = await h.createLink(editor.key, domain)
     const res = await h.post("/api/v1/link-trees", editor.key, {

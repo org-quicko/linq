@@ -21,6 +21,7 @@ export class LinkCreateInputToLinkInsertConverter {
       name: input.name ?? fetched.name ?? LinkUtil.destinationTitle(input.destination),
       description: input.description ?? fetched.description ?? null,
       icon_url: fetched.icon_url,
+      thumbnail_url: fetched.thumbnail_url,
       forward_query_params: input.forward_query_params,
       preset_params: input.preset_params,
       expires_at: input.expires_at ? new Date(input.expires_at) : null,

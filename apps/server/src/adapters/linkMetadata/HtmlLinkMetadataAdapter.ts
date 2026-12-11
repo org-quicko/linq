@@ -3,7 +3,7 @@ import { LinkMetadataClient } from "../../clients/index.ts"
 
 /**
  * The link-metadata port over the destination's own HTML: its title,
- * description and favicon, read from the page `LinkMetadataClient` fetched
+ * description, favicon and preview image, read from the page `LinkMetadataClient` fetched
  * behind the SSRF guard. See resources/docs/adr/0014.
  */
 export class HtmlLinkMetadataAdapter implements MetadataFetcher {
@@ -14,7 +14,7 @@ export class HtmlLinkMetadataAdapter implements MetadataFetcher {
   }
 
   /**
-   * Reads a destination's title, description and favicon.
+   * Reads a destination's title, description, favicon and preview image.
    *
    * @param destination - The link's destination URL.
    * @returns What the page offers; all null when it is blocked, unreachable or not HTML.
@@ -35,6 +35,9 @@ export class HtmlLinkMetadataAdapter implements MetadataFetcher {
 
     let iconHref = ""
     let appleIconHref = ""
+
+    let ogImage = ""
+    let twitterImage = ""
 
     new HTMLRewriter()
       .on("title", {
@@ -67,6 +70,16 @@ export class HtmlLinkMetadataAdapter implements MetadataFetcher {
           metaDescription = metaDescription || el.getAttribute("content")?.trim() || ""
         },
       })
+      .on('meta[property="og:image" i], meta[name="og:image" i], meta[property="og:image:url" i]', {
+        element(el) {
+          ogImage = ogImage || el.getAttribute("content")?.trim() || ""
+        },
+      })
+      .on('meta[name="twitter:image" i], meta[property="twitter:image" i]', {
+        element(el) {
+          twitterImage = twitterImage || el.getAttribute("content")?.trim() || ""
+        },
+      })
       .on('link[rel~="icon" i]', {
         element(el) {
           iconHref = iconHref || el.getAttribute("href")?.trim() || ""
@@ -79,19 +92,29 @@ export class HtmlLinkMetadataAdapter implements MetadataFetcher {
       })
       .transform(html)
 
-    // Only an http(s) icon is kept: a `javascript:` or `data:` href is dropped.
-    let iconUrl: string | null = null
-    try {
-      const url = new URL(iconHref || appleIconHref || "/favicon.ico", baseUrl)
-      if (url.protocol === "http:" || url.protocol === "https:") iconUrl = url.toString()
-    } catch {
-      // An unparseable href has no icon to offer.
-    }
-
     return {
       name: ogTitle || twitterTitle || titleTag.trim() || null,
       description: ogDescription || twitterDescription || metaDescription || null,
-      icon_url: iconUrl,
+      icon_url: HtmlLinkMetadataAdapter.httpUrl(
+        iconHref || appleIconHref || "/favicon.ico",
+        baseUrl,
+      ),
+      // Unlike the icon, there is no conventional path to guess.
+      thumbnail_url: HtmlLinkMetadataAdapter.httpUrl(ogImage || twitterImage, baseUrl),
+    }
+  }
+
+  /**
+   * Resolves an href against the page, keeping only an http(s) URL: a
+   * `javascript:` or `data:` href, an empty one, or one that won't parse is dropped.
+   */
+  private static httpUrl(href: string, baseUrl: string): string | null {
+    if (!href) return null
+    try {
+      const url = new URL(href, baseUrl)
+      return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : null
+    } catch {
+      return null
     }
   }
 }

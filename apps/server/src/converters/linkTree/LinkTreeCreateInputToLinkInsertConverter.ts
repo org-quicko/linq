@@ -19,6 +19,7 @@ export class LinkTreeCreateInputToLinkInsertConverter {
       name: input.name,
       description: input.description ?? null,
       icon_url: null,
+      thumbnail_url: null,
       forward_query_params: false,
       preset_params: {},
       expires_at: null,

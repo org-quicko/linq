@@ -7,8 +7,15 @@ export const LINK_TREE_APPEARANCES = ["auto", "light", "dark"] as const
 /** How a Link Tree page draws its Items: solid accent, accent outline, or a tint of it. */
 export const LINK_TREE_BUTTON_STYLES = ["filled", "outline", "soft"] as const
 
-/** How a Section lays out its Items: a column, a two-column grid, or a row that swipes sideways. */
-export const LINK_TREE_SECTION_LAYOUTS = ["list", "grid", "carousel"] as const
+/**
+ * How a Section lays out its Items: a column, a two-column grid, a row that
+ * swipes sideways, or a Folder: a card that opens to its own view, and the
+ * only layout that can hold Headings nested below it.
+ */
+export const LINK_TREE_SECTION_LAYOUTS = ["list", "grid", "carousel", "folder"] as const
+
+/** The deepest a Heading nests. 0 is the top level, so Folders go three levels deep. */
+export const LINK_TREE_MAX_HEADING_DEPTH = 2
 
 /** The accent a new Link Tree starts with: near-black, matching the Client UI. */
 export const LINK_TREE_DEFAULT_ACCENT = "#171717"

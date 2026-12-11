@@ -21,6 +21,8 @@ export type Link = {
   name: string | null
   description: string | null
   icon_url: string | null
+  /** The destination's preview image, shown on the Link's card on a Link Tree. */
+  thumbnail_url: string | null
   tags: string[]
   forward_query_params: boolean
   preset_params: Record<string, string>
@@ -69,6 +71,7 @@ export type LinkRow = {
   name: string | null
   description: string | null
   icon_url: string | null
+  thumbnail_url: string | null
   forward_query_params: boolean
   preset_params: Record<string, string>
   status: "active" | "archived"

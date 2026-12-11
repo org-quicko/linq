@@ -56,7 +56,32 @@ Give a heading a **layout** to change how its section draws its items: `list` (t
 
 Every section also has an anchor made from its heading, such as `#shop` for "Shop", so you can link straight to it: `https://go.example.com/me#shop`. The editor's **Copy link** button on a heading copies that URL. Renaming a heading changes its anchor.
 
-In responses, each entry carries a `type` of `link` or `heading`. Headings count toward the 50-entry limit but not toward a tree's `item_count`. A section with no items to show (for example, because its links have expired) is left off the page.
+## Thumbnails
+
+When linq fetches a link's title and favicon, it also keeps the destination's preview image (its `og:image`, or `twitter:image`) as the link's `thumbnail_url`. Link trees use it as the picture on a link's card: inside a folder, on a folder card's preview tiles, and on the tiles of a `grid` or `carousel` section. A link without a thumbnail shows its favicon, and one with neither shows its initial. A `list` section keeps its plain buttons.
+
+Thumbnails are fetched only when link metadata fetching is on (`LINQ_FETCH_LINK_METADATA=true`), when a link is created or its destination changes. Links created before then have none until their destination is next changed.
+
+## Folders
+
+To catalogue many links, give a heading the `folder` layout. A folder shows on the page as a card that previews its first three entries (each link's favicon, or its initial when it has none) and counts the links inside. Tapping the card opens the folder's own view, with its links as cards and breadcrumbs back up. The folder's anchor opens it directly: `https://go.example.com/me#design`. Opening folders works without any script on the page.
+
+Folders nest. Give a heading a `depth` to put it inside the folder heading just before it: `0` (the default) is the top level, and folders go up to three levels deep (`depth` 0 to 2). Only a folder can hold headings, so a heading can never sit deeper than one level below the folder above it.
+
+```json
+"items": [
+  { "heading": "Design", "layout": "folder" },
+  { "link_id": "<workspace app link id>" },
+  { "heading": "Specs", "layout": "folder", "depth": 1 },
+  { "link_id": "<spec link id>" },
+  { "heading": "Marketing", "layout": "folder" },
+  { "link_id": "<campaign link id>" }
+]
+```
+
+The list is still one ordered list. A heading's items are the ones right after it, up to the next heading, so a folder's own links come before the folders nested in it. A folder with no links left anywhere inside it is left off the page.
+
+In responses, each entry carries a `type` of `link` or `heading`, and each heading its `layout` and `depth`. Headings count toward the 50-entry limit but not toward a tree's `item_count`. A section with no items to show (for example, because its links have expired) is left off the page.
 
 ## QR Codes
 

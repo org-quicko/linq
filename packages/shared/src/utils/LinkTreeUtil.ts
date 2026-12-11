@@ -1,4 +1,17 @@
+import { LINK_TREE_MAX_HEADING_DEPTH } from "../constants/index.ts"
 import type { LinkTreePage, LinkTreeSectionLayout } from "../types/index.ts"
+
+/** An Item as the page draws it. */
+type PageItem = { label: string; url: string; icon?: string | null; image?: string | null }
+
+/** A Section, or the top of the page, with the Sections nested in it. */
+type PageNode = {
+  heading?: { text: string; collapsible: boolean; layout: LinkTreeSectionLayout; id: string }
+  items: PageItem[]
+  children: PageNode[]
+  /** Items here and in every Section nested below; an empty one is left off the page. */
+  count: number
+}
 
 /**
  * The Link Tree page, as one self-contained HTML document: no script, no
@@ -28,57 +41,148 @@ export class LinkTreeUtil {
       ? `<img class="avatar" src="${e(page.image_url)}" alt="" width="88" height="88">`
       : `<div class="avatar monogram" aria-hidden="true">${monogram}</div>`
 
-    // Each Heading opens a Section that runs to the next one; Items before the
-    // first Heading form an untitled group. A Section with no Items left (its
-    // Links expired or archived) is dropped, Heading and all.
-    type Group = {
-      heading?: { text: string; collapsible: boolean; layout: LinkTreeSectionLayout; id: string }
-      items: { label: string; url: string }[]
-    }
+    // The flat list is a tree written out in order: each Heading opens a Section
+    // that runs to the next Heading, and a Folder's Section also holds the
+    // Headings nested below it. Items before the first Heading sit at the top.
     // Anchors come from every Heading, shown or not, so dropping an empty
     // Section never renames the ones after it.
-    const anchors = LinkTreeUtil.sectionAnchors(
-      page.items.flatMap((entry) => ("heading" in entry ? [entry.heading] : [])),
+    const headings = page.items.flatMap((entry) => ("heading" in entry ? [entry] : []))
+    const anchors = LinkTreeUtil.sectionAnchors(headings.map((heading) => heading.heading))
+    const depths = LinkTreeUtil.headingDepths(
+      // Pages cached before Section layouts or Folders carry neither.
+      headings.map((heading) => ({ depth: heading.depth ?? 0, layout: heading.layout ?? "list" })),
     )
-    const groups: Group[] = [{ items: [] }]
+    const root: PageNode = { items: [], children: [], count: 0 }
+    // path[d] holds the Section a Heading at depth d nests in; path[0] is the top.
+    const path = [root]
+    let h = 0
     for (const entry of page.items) {
-      if ("heading" in entry) {
-        groups.push({
-          heading: {
-            text: entry.heading,
-            collapsible: entry.collapsible,
-            // Pages cached before Section layouts carry none.
-            layout: entry.layout ?? "list",
-            id: anchors[groups.length - 1],
-          },
-          items: [],
-        })
-      } else {
-        groups[groups.length - 1].items.push(entry)
+      if (!("heading" in entry)) {
+        path[path.length - 1].items.push(entry)
+        continue
       }
+      const node: PageNode = {
+        heading: {
+          text: entry.heading,
+          collapsible: entry.collapsible,
+          layout: entry.layout ?? "list",
+          id: anchors[h],
+        },
+        items: [],
+        children: [],
+        count: 0,
+      }
+      path.length = depths[h++].depth + 1
+      path[path.length - 1].children.push(node)
+      path.push(node)
     }
-    // The stagger index: the header is 0, then every Heading and Item in page order.
+    LinkTreeUtil.countItems(root)
+
+    const initial = (text: string) => e(Array.from(text.trim())[0]?.toUpperCase() ?? "")
+    // A tile shows the Item's preview image, else its favicon, else its initial.
+    // Both pictures are CSS backgrounds, not <img>s: one that fails to load
+    // leaves a plain tile, where an <img> would show the broken-image icon,
+    // and the page has no script to swap it out. The favicon sits under the
+    // preview image, so it shows when only the image fails.
+    const tile = (item: PageItem) => {
+      const layers = [item.image, item.icon].filter((url): url is string => Boolean(url))
+      if (!layers.length) return `<span class="thumb">${initial(item.label)}</span>`
+      const kind = item.image ? (item.icon ? "cover over-icon" : "cover") : "icon"
+      const urls = layers.map((url) => `url(${LinkTreeUtil.cssString(url)})`).join(",")
+      return `<span class="thumb ${kind}" style="background-image:${e(urls)}"></span>`
+    }
+
+    // The stagger index: the header is 0, then every Heading and Item in page
+    // order. Each Folder's view starts again from 0, since it opens on its own.
     let i = 1
-    const list = (items: Group["items"], layout: LinkTreeSectionLayout = "list") =>
-      `<ul${layout === "list" ? "" : ` class="${layout}"`}>${items
+    // A grid or carousel whose Links have pictures draws each as a tile with
+    // its picture above the label; a list, or a Section with none, stays text.
+    const list = (items: PageItem[], layout: LinkTreeSectionLayout = "list") => {
+      const media = layout !== "list" && items.some((item) => item.image || item.icon)
+      return `<ul${layout === "list" ? "" : ` class="${layout}"`}>${items
         .map(
           (item) =>
-            `<li style="--i:${++i}"><a class="item" href="${e(item.url)}">${e(item.label)}</a></li>`,
+            `<li style="--i:${++i}">${
+              media
+                ? `<a class="item media" href="${e(item.url)}"><span class="thumbs" aria-hidden="true">${tile(item)}</span><span>${e(item.label)}</span></a>`
+                : `<a class="item" href="${e(item.url)}">${e(item.label)}</a>`
+            }</li>`,
         )
         .join("")}</ul>`
-    const body = groups
-      .filter((group) => group.items.length > 0)
-      .map((group) => {
-        if (!group.heading) return list(group.items)
-        const { text, collapsible, layout, id } = group.heading
+    }
+    const folderTile = `<span class="thumb">${LinkTreeUtil.FOLDER_ICON}</span>`
+    // A Folder's card previews its first three entries, as Figma's do, with
+    // dashed slots for the ones it lacks. Its link targets the Folder's view.
+    const folderCard = (node: PageNode, text: string, id: string) => {
+      const tiles = [
+        ...node.items.map(tile),
+        ...node.children.flatMap((child) =>
+          child.count === 0
+            ? []
+            : child.heading?.layout === "folder"
+              ? [folderTile]
+              : child.items.map(tile),
+        ),
+      ].slice(0, 3)
+      while (tiles.length < 3) tiles.push(`<span class="thumb empty"></span>`)
+      const count = `${node.count} ${node.count === 1 ? "link" : "links"}`
+      return `<li style="--i:${++i}"><a class="folder" href="#${id}" target="_self"><span class="thumbs" aria-hidden="true">${tiles.join("")}</span><span class="meta">${LinkTreeUtil.FOLDER_ICON}<span><strong>${e(text)}</strong><small>${count}</small></span></span></a></li>`
+    }
+    // Consecutive Folders share one grid of cards; any other Section draws as before.
+    const sections = (nodes: PageNode[]) => {
+      let html = ""
+      let folders: string[] = []
+      const flush = () => {
+        if (folders.length) html += `<ul class="folders">${folders.join("")}</ul>`
+        folders = []
+      }
+      for (const node of nodes) {
+        if (node.count === 0 || !node.heading) continue
+        const { text, collapsible, layout, id } = node.heading
+        if (layout === "folder") {
+          folders.push(folderCard(node, text, id))
+          continue
+        }
+        flush()
         // <details> folds the Section with no script, which the page's CSP forbids anyway.
         // The anchor sits on the summary, inside <details>, so browsers that reveal a
         // fragment's ancestors open a folded Section when its link is followed.
-        return collapsible
-          ? `<details class="section"><summary id="${id}" style="--i:${++i}">${e(text)}</summary>${list(group.items, layout)}</details>`
-          : `<section class="section"><h2 id="${id}" style="--i:${++i}">${e(text)}</h2>${list(group.items, layout)}</section>`
-      })
-      .join("")
+        html += collapsible
+          ? `<details class="section"><summary id="${id}" style="--i:${++i}">${e(text)}</summary>${list(node.items, layout)}</details>`
+          : `<section class="section"><h2 id="${id}" style="--i:${++i}">${e(text)}</h2>${list(node.items, layout)}</section>`
+      }
+      flush()
+      return html
+    }
+    const home = (root.items.length ? list(root.items) : "") + sections(root.children)
+
+    // Every Folder, at any depth, gets a view of its own, shown by CSS :target
+    // when its anchor is in the address, so opening one needs no script.
+    // Breadcrumbs lead back up; the page title's link (#) clears the fragment.
+    const views: string[] = []
+    const crumb = (text: string, id: string) => `<a href="#${id}" target="_self">${text}</a>`
+    const separator = `<span aria-hidden="true">/</span>`
+    const addViews = (nodes: PageNode[], trail: string[]) => {
+      for (const node of nodes) {
+        if (node.count === 0 || node.heading?.layout !== "folder") continue
+        const { text, id } = node.heading
+        i = 0
+        const cards = node.items.length
+          ? `<ul class="cards">${node.items
+              .map(
+                (item) =>
+                  `<li style="--i:${++i}"><a class="card" href="${e(item.url)}"><span class="thumbs" aria-hidden="true">${tile(item)}</span><span class="card-label">${e(item.label)}</span></a></li>`,
+              )
+              .join("")}</ul>`
+          : ""
+        const crumbs = [...trail, `<span aria-current="page">${e(text)}</span>`].join(separator)
+        views.push(
+          `<section class="folder-view" id="${id}"><nav class="crumbs" aria-label="Breadcrumb">${crumbs}</nav><h2 class="folder-title">${e(text)}</h2>${cards}${sections(node.children)}</section>`,
+        )
+        addViews(node.children, [...trail, crumb(e(text), id)])
+      }
+    }
+    addViews(root.children, [crumb(title, "")])
 
     const meta = [
       `<meta property="og:type" content="profile">`,
@@ -95,11 +199,11 @@ export class LinkTreeUtil {
       `<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
       `<title>${title}</title>${meta}` +
       `<style>:root{--accent:${accent};--on-accent:${onAccent}}${LinkTreeUtil.CSS}</style></head>` +
-      `<body><main><header style="--i:0">${avatar}<h1>${title}</h1>` +
+      `<body><main><div class="home"><header style="--i:0">${avatar}<h1>${title}</h1>` +
       (description ? `<p>${description}</p>` : "") +
       `</header>` +
-      body +
-      `</main></body></html>`
+      home +
+      `</div>${views.join("")}</main></body></html>`
     )
   }
 
@@ -125,6 +229,31 @@ export class LinkTreeUtil {
       const count = (seen.get(base) ?? 0) + 1
       seen.set(base, count)
       return count === 1 ? base : `${base}-${count}`
+    })
+  }
+
+  /**
+   * Where each Heading nests. A Heading nests only inside the Folder just
+   * above it, never inside a list, grid or carousel Section, and no deeper
+   * than `LINK_TREE_MAX_HEADING_DEPTH`. `depth` is the Heading's own, lowered
+   * to `max` when it asks for more; the page and the editor use it, and the
+   * server refuses a list where any Heading asks for more than its `max`.
+   *
+   * @param headings - Every Heading's requested depth and layout, in page order.
+   * @returns For each Heading, its depth and the deepest it could go.
+   */
+  static headingDepths(
+    headings: { depth: number; layout: LinkTreeSectionLayout }[],
+  ): { depth: number; max: number }[] {
+    // folders[d]: whether the open Heading at depth d is a Folder.
+    const folders: boolean[] = []
+    return headings.map(({ depth, layout }) => {
+      let max = 0
+      while (max < folders.length && folders[max] && max < LINK_TREE_MAX_HEADING_DEPTH) max++
+      const placed = Math.min(Math.max(depth, 0), max)
+      folders.length = placed
+      folders.push(layout === "folder")
+      return { depth: placed, max }
     })
   }
 
@@ -167,6 +296,22 @@ export class LinkTreeUtil {
     return /^#[0-9a-fA-F]{6}$/.test(value)
   }
 
+  /** Quotes text as a CSS string, escaping what could end it early. */
+  private static cssString(text: string): string {
+    return `"${text.replace(/["\\\n\r\f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`
+  }
+
+  /** Sets each Section's `count` from its own Items and the Sections nested in it. */
+  private static countItems(node: PageNode): number {
+    node.count = node.items.length
+    for (const child of node.children) node.count += LinkTreeUtil.countItems(child)
+    return node.count
+  }
+
+  /** A folder glyph, inline so the page still fetches nothing. */
+  private static readonly FOLDER_ICON =
+    `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.4c.4 0 .8.16 1.06.44L11.5 7h8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>`
+
   /** Relative luminance, per WCAG 2. */
   private static luminance(hex: string): number {
     const channel = (offset: number) => {
@@ -177,20 +322,22 @@ export class LinkTreeUtil {
   }
 
   /**
-   * Neutral surfaces in both schemes, with the accent confined to the avatar and
-   * the Items. Motion: Items press to 0.97 and ease back (160ms, strong
+   * The page fills the width it has, up to 1200px: grid Sections, Folder
+   * cards and link cards add columns as space allows, and the side gutter
+   * grows with the viewport. Neutral surfaces in both schemes, with the
+   * accent confined to the avatar and the Items. Motion: Items press to 0.97 and ease back (160ms, strong
    * ease-out); the entrance rises 8px with a short stagger, only on the live
    * page, and never under reduced motion. Hover is gated to fine pointers so a
    * tap never leaves a stuck hover state.
    */
   private static readonly CSS = `
-:root{--bg:#fafafa;--fg:#0a0a0a;--muted:#525252;--card:#ffffff;--line:#e5e5e5;--ease:cubic-bezier(.23,1,.32,1);color-scheme:light}
+:root{--bg:#fafafa;--fg:#0a0a0a;--muted:#525252;--card:#ffffff;--line:#e5e5e5;--ease:cubic-bezier(.23,1,.32,1);--gutter:clamp(20px,4vw,48px);color-scheme:light}
 :root[data-appearance=dark]{--bg:#0a0a0a;--fg:#fafafa;--muted:#a3a3a3;--card:#171717;--line:#262626;color-scheme:dark}
 @media (prefers-color-scheme:dark){:root[data-appearance=auto]{--bg:#0a0a0a;--fg:#fafafa;--muted:#a3a3a3;--card:#171717;--line:#262626;color-scheme:dark}}
 *{box-sizing:border-box;margin:0;padding:0}
 html{background:var(--bg);color:var(--fg);-webkit-text-size-adjust:100%}
 body{font:400 15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
-main{display:flex;flex-direction:column;gap:32px;width:100%;max-width:560px;min-height:100dvh;margin:0 auto;padding:64px 20px 48px}
+main{display:flex;flex-direction:column;gap:32px;width:100%;max-width:1200px;min-height:100dvh;margin:0 auto;padding:64px var(--gutter) 48px}
 header{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center}
 .avatar{width:88px;height:88px;border-radius:50%;object-fit:cover;background:var(--line)}
 .monogram{display:grid;place-items:center;background:var(--accent);color:var(--on-accent);font-size:34px;font-weight:600}
@@ -206,7 +353,9 @@ ul{display:flex;flex-direction:column;gap:12px;list-style:none}
 @media (hover:hover) and (pointer:fine){
 [data-style=filled] .item:hover{background:color-mix(in oklab,var(--accent) 88%,var(--fg))}
 [data-style=outline] .item:hover{background:color-mix(in oklab,var(--accent) 8%,transparent)}
-[data-style=soft] .item:hover{background:color-mix(in oklab,var(--accent) 22%,var(--card))}}
+[data-style=soft] .item:hover{background:color-mix(in oklab,var(--accent) 22%,var(--card))}
+.folder:hover,.card:hover{border-color:color-mix(in oklab,var(--accent) 45%,var(--line))}
+.crumbs a:hover{color:var(--fg)}}
 section.section{display:flex;flex-direction:column;gap:12px}
 .section h2,.section summary{padding:0 4px;color:var(--muted);font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
 .section summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;border-radius:10px;list-style:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -215,15 +364,49 @@ section.section{display:flex;flex-direction:column;gap:12px}
 details[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
 .section summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 details.section>ul{margin-top:8px}
-ul.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-ul.carousel{flex-direction:row;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:20px;margin-inline:-20px;padding:2px 20px 6px;scrollbar-width:none;overscroll-behavior-x:contain}
+ul.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+ul.carousel{flex-direction:row;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding-inline:var(--gutter);margin-inline:calc(-1 * var(--gutter));padding:2px var(--gutter) 6px;scrollbar-width:none;overscroll-behavior-x:contain}
 ul.carousel::-webkit-scrollbar{display:none}
-ul.carousel>li{flex:0 0 72%;scroll-snap-align:start}
+ul.carousel>li{flex:0 0 min(72%,280px);scroll-snap-align:start}
 ul.grid>li,ul.carousel>li{display:flex}
 ul.grid .item,ul.carousel .item{flex:1;min-height:88px}
+.home{display:flex;flex-direction:column;gap:32px}
+.folders,.cards{display:grid;gap:12px;list-style:none}
+.folders{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.cards{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.folders>li,.cards>li{display:flex}
+.folder,.card{display:flex;flex:1;flex-direction:column;gap:12px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--fg);text-decoration:none;-webkit-tap-highlight-color:transparent;transition:transform 160ms var(--ease),border-color 150ms ease}
+.folder:active,.card:active{transform:scale(.97)}
+.folder:focus-visible,.card:focus-visible,.crumbs a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.thumbs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.card .thumbs{grid-template-columns:1fr}
+.thumb{display:grid;place-items:center;aspect-ratio:16/10;border-radius:8px;background:color-mix(in oklab,var(--accent) 12%,var(--card));color:color-mix(in oklab,var(--accent) 70%,var(--fg));font-weight:600;overflow:hidden}
+.thumb.empty{background:none;border:1px dashed var(--line)}
+.thumb.icon,.thumb.cover{background-position:center;background-repeat:no-repeat;background-size:28px}
+.card .thumb.icon,.media .thumb.icon{background-size:36px}
+.thumb.cover{background-size:cover}
+.thumb.cover.over-icon{background-size:cover,28px}
+.card .thumbs .thumb,.media .thumb{aspect-ratio:16/9}
+.item.media{flex-direction:column;align-items:stretch;justify-content:flex-start;gap:10px;padding:8px 8px 12px}
+.item.media .thumb{background-color:color-mix(in oklab,var(--card) 82%,transparent)}
+.media .thumbs{grid-template-columns:1fr}
+.thumb svg{width:36%;height:36%;fill:currentColor;opacity:.6}
+.meta{display:flex;align-items:center;gap:10px;min-width:0}
+.meta>svg{flex:none;width:20px;height:20px;fill:var(--muted)}
+.meta>span{min-width:0}
+.meta strong{display:block;overflow:hidden;font-size:14px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.meta small{display:block;color:var(--muted);font-size:12px}
+.card-label{font-size:14px;font-weight:500;overflow-wrap:anywhere}
+.folder-view{display:none;flex-direction:column;gap:24px}
+.folder-view:target,.folder-view:has(:target){display:flex}
+main:has(.folder-view:target,.folder-view :target)>.home{display:none}
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--muted);font-size:13px}
+.crumbs a{color:inherit;text-decoration:none;border-radius:4px}
+.crumbs [aria-current]{color:var(--fg);font-weight:500}
+.folder-title{font-size:20px;font-weight:600;line-height:1.3;letter-spacing:-.01em}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}}
 [data-animate] header,[data-animate] li,[data-animate] .section h2,[data-animate] .section summary{animation:rise 400ms var(--ease) both;animation-delay:calc(min(var(--i),10) * 40ms)}
-@media (prefers-reduced-motion:reduce){[data-animate] header,[data-animate] li,[data-animate] .section h2,[data-animate] .section summary{animation:none}.item{transition:background-color 150ms ease,border-color 150ms ease}.item:active{transform:none}.section summary::after{transition:none}}
+@media (prefers-reduced-motion:reduce){[data-animate] header,[data-animate] li,[data-animate] .section h2,[data-animate] .section summary{animation:none}.item,.folder,.card{transition:background-color 150ms ease,border-color 150ms ease}.item:active,.folder:active,.card:active{transform:none}.section summary::after{transition:none}}
 `
     .trim()
     .replace(/\n/g, "")

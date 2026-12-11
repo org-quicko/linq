@@ -31,13 +31,17 @@ export type LinkTreeStyle = {
  */
 export type LinkTreeItem = LinkTreeLinkItem | LinkTreeHeading
 
-/** A Heading: the Items after it, up to the next Heading, are its Section. */
+/**
+ * A Heading: the Items after it, up to the next Heading, are its Section.
+ * `depth` nests it inside the Folder before it (0 is the top level).
+ */
 export type LinkTreeHeading = {
   id: string
   type: "heading"
   label: string
   collapsible: boolean
   layout: LinkTreeSectionLayout
+  depth: number
 }
 
 /** An Item, with the Link it targets. */
@@ -53,6 +57,10 @@ export type LinkTreeLinkItem = {
     destination: string | null
     status: "active" | "archived"
     expires_at: string | null
+    /** The destination's favicon, drawn on the Item's card when it has no thumbnail. */
+    icon_url: string | null
+    /** The destination's preview image, drawn on the Item's card. */
+    thumbnail_url: string | null
   }
 }
 
@@ -82,10 +90,15 @@ export type LinkTreePage = LinkTreeStyle & {
   items: LinkTreePageEntry[]
 }
 
-/** One entry of a page: an Item's button, or a Heading that starts a Section. */
+/**
+ * One entry of a page: an Item's button, or a Heading that starts a Section.
+ * `icon` and `depth` are absent from pages cached before Folders existed:
+ * read as no icon and the top level; `image` from pages cached before
+ * thumbnails, read as none.
+ */
 export type LinkTreePageEntry =
-  | { label: string; url: string }
-  | { heading: string; collapsible: boolean; layout: LinkTreeSectionLayout }
+  | { label: string; url: string; icon?: string | null; image?: string | null }
+  | { heading: string; collapsible: boolean; layout: LinkTreeSectionLayout; depth?: number }
 
 /** A `link_trees` row. */
 export type LinkTreeRow = LinkTreeStyle & { link_id: string }
@@ -100,6 +113,8 @@ export type LinkTreeItemRow = {
   link_id: string | null
   collapsible: boolean
   layout: LinkTreeSectionLayout
+  /** 0 for an Item; a Heading's nesting level. */
+  depth: number
 }
 
 /** A `link_tree_items` row joined to the Link it targets (none for a Heading), in `position` order. */
@@ -108,12 +123,15 @@ export type LinkTreeItemJoinedRow = {
   label: string
   collapsible: boolean
   layout: LinkTreeSectionLayout
+  depth: number
 } & (
   | {
       link_id: string
       slug: string
       name: string | null
       destination: string | null
+      icon_url: string | null
+      thumbnail_url: string | null
       status: "active" | "archived"
       expires_at: Date | null
       domain_host: string
@@ -124,6 +142,8 @@ export type LinkTreeItemJoinedRow = {
       slug: null
       name: null
       destination: null
+      icon_url: null
+      thumbnail_url: null
       status: null
       expires_at: null
       domain_host: null

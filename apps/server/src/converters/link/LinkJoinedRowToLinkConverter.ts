@@ -20,6 +20,7 @@ export class LinkJoinedRowToLinkConverter {
       name: row.name,
       description: row.description,
       icon_url: row.icon_url,
+      thumbnail_url: row.thumbnail_url,
       tags: row.tags,
       forward_query_params: row.forward_query_params,
       preset_params: row.preset_params,

@@ -534,11 +534,12 @@ describe("link preview metadata", () => {
   const fakeMetadata: MetadataFetcher = {
     fetch: async (destination) =>
       destination.includes("blocked")
-        ? { name: null, description: null, icon_url: null }
+        ? { name: null, description: null, icon_url: null, thumbnail_url: null }
         : {
             name: "Fetched title",
             description: "Fetched description",
             icon_url: "https://cdn.example/icon.png",
+            thumbnail_url: "https://cdn.example/og.png",
           },
   }
 
@@ -555,6 +556,19 @@ describe("link preview metadata", () => {
     expect(link.name).toBe("Fetched title")
     expect(link.description).toBe("Fetched description")
     expect(link.icon_url).toBe("https://cdn.example/icon.png")
+    expect(link.thumbnail_url).toBe("https://cdn.example/og.png")
+  })
+
+  test("a new destination's fetch replaces the thumbnail, even with none", async () => {
+    const link = await hMeta.createLink(metaAuthor.key, metaDomain, {
+      destination: "https://example.com/with-image",
+    })
+    expect(link.thumbnail_url).toBe("https://cdn.example/og.png")
+    const res = await hMeta.patch(`/api/v1/links/${link.id}`, metaAuthor.key, {
+      destination: "https://blocked.example/",
+    })
+    // The old page's picture would misrepresent the new destination.
+    expect((await res.json()).thumbnail_url).toBeNull()
   })
 
   test("create, name supplied, description omitted keeps name and fills description and icon_url", async () => {
@@ -655,6 +669,7 @@ describe("link preview metadata", () => {
           name: "Initial title",
           description: "Initial description",
           icon_url: "https://cdn.example/icon.png",
+          thumbnail_url: null,
         }
       },
     }
@@ -682,10 +697,38 @@ describe("SSRF guard", () => {
   test("HtmlLinkMetadataAdapter blocks loopback and cloud metadata", async () => {
     const fetcher = new HtmlLinkMetadataAdapter()
     const meta1 = await fetcher.fetch("http://169.254.169.254/")
-    expect(meta1).toEqual({ name: null, description: null, icon_url: null })
+    expect(meta1).toEqual({ name: null, description: null, icon_url: null, thumbnail_url: null })
 
     const meta2 = await fetcher.fetch("http://127.0.0.1:1/")
-    expect(meta2).toEqual({ name: null, description: null, icon_url: null })
+    expect(meta2).toEqual({ name: null, description: null, icon_url: null, thumbnail_url: null })
+  })
+})
+
+describe("HtmlLinkMetadataAdapter parsing", () => {
+  const parse = (html: string) =>
+    HtmlLinkMetadataAdapter["parseMetadata"](html, "https://site.example/a/page")
+
+  test("takes og:image as the thumbnail, resolved against the page", () => {
+    const meta = parse(
+      `<head><meta property="og:image" content="/og.png"><meta name="twitter:image" content="https://x.example/t.png"></head>`,
+    )
+    expect(meta.thumbnail_url).toBe("https://site.example/og.png")
+  })
+
+  test("falls back to twitter:image, and to none rather than a guessed path", () => {
+    expect(
+      parse(`<meta name="twitter:image" content="https://x.example/t.png">`).thumbnail_url,
+    ).toBe("https://x.example/t.png")
+    expect(parse(`<title>Plain</title>`).thumbnail_url).toBeNull()
+  })
+
+  test("drops a thumbnail that isn't http(s)", () => {
+    expect(
+      parse(`<meta property="og:image" content="javascript:alert(1)">`).thumbnail_url,
+    ).toBeNull()
+    expect(
+      parse(`<meta property="og:image" content="data:image/png;base64,AAAA">`).thumbnail_url,
+    ).toBeNull()
   })
 })
 
