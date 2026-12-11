@@ -733,7 +733,9 @@ function ItemsEditor({
 
   // Every place an Item can go, in page order: the top level, then each box,
   // indented by how deep it sits, as the Move to menu lists them.
-  const destinations: Destination[] = [{ key: null, name: "Top level", depth: 0, folder: false }]
+  const destinations: Destination[] = [
+    { key: null, name: "Top level", depth: 0, folder: false, icons: false },
+  ]
   const listBoxes = (nodes: OutlineNode[]) => {
     for (const node of nodes) {
       destinations.push({
@@ -741,6 +743,9 @@ function ItemsEditor({
         name: boxName(node.key),
         depth: node.depth + 1,
         folder: node.folder,
+        icons:
+          items[node.index].target.kind === "heading" &&
+          items[node.index].target.layout === "icons",
       })
       listBoxes(node.children)
     }
@@ -1103,7 +1108,13 @@ const LINE_BELOW =
   "after:pointer-events-none after:absolute after:inset-x-2 after:-bottom-[5px] after:h-0.5 after:rounded-full after:bg-ring"
 
 /** A place an Item can move to: a box, or the top level (`key` null). */
-type Destination = { key: string | null; name: string; depth: number; folder: boolean }
+type Destination = {
+  key: string | null
+  name: string
+  depth: number
+  folder: boolean
+  icons: boolean
+}
 
 /**
  * Moves an Item or a box to another box in one step, without dragging. The
@@ -1137,6 +1148,8 @@ function MoveMenu({
               <ListTree className="text-muted-foreground" />
             ) : destination.folder ? (
               <Folder className="text-muted-foreground" />
+            ) : destination.icons ? (
+              <AtSign className="text-muted-foreground" />
             ) : (
               <List className="text-muted-foreground" />
             )}
