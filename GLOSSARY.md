@@ -52,23 +52,18 @@ Trees, and a **Link Tree** is never an Item's target.
 _Avoid_: Button, entry, tile
 
 **Heading**:
-A titled divider in a **Link Tree**'s ordered list. It starts a **Section** and
-targets no **Link**. A Heading can be collapsible, so its **Section** stays
-folded until a visitor opens it.
-_Avoid_: Category, group title, divider
+An entry in a **Link Tree**'s ordered list that starts a **Group** and targets
+no **Link**. Its text names the Group and may be empty. A named Heading can be
+collapsible, so its **Group** stays folded until a visitor opens it.
+_Avoid_: Category, divider
 
-**Section**:
-The **Items** that follow a **Heading**, up to the next one. **Items** before
-the first Heading belong to no Section. A Section with no **Items** to show is
-left off the page. Each Section has a layout (list, grid, carousel,
-**Folder** or icons: a row of round icons under the profile picture) and an anchor, so a link can point straight to it.
-_Avoid_: Category, group, catalogue
-
-**Folder**:
-A **Section** shown as a card that opens to a view of its own, listing its
-**Items** and any **Sections** nested inside it. Folders nest up to three
-levels deep, and only a Folder can hold another **Heading**.
-_Avoid_: Directory, collection, catalogue
+**Group**:
+The **Items** placed under a **Heading**: each Item after it, at depth 1,
+until one at depth 0 returns to the top level or another Heading starts. Groups
+don't nest. A Group with no **Items** to show is left off the page. Each Group
+has a layout (list, grid or carousel) and, when named, an anchor, so a link can
+point straight to it. Called a Section in the code (`LinkTreeSectionLayout`).
+_Avoid_: Section, Folder, category
 
 **Thumbnail**:
 The picture a **Destination** publishes for sharing (its Open Graph or Twitter

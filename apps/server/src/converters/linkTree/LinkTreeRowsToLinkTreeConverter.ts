@@ -27,7 +27,6 @@ export class LinkTreeRowsToLinkTreeConverter {
                 label: item.label,
                 collapsible: item.collapsible,
                 layout: item.layout,
-                depth: item.depth,
               }
             : {
                 id: item.id,

@@ -3,7 +3,6 @@ import {
   LINK_TREE_APPEARANCES,
   LINK_TREE_BUTTON_STYLES,
   LINK_TREE_DEFAULT_ACCENT,
-  LINK_TREE_MAX_HEADING_DEPTH,
   LINK_TREE_MAX_ITEMS,
   LINK_TREE_SECTION_LAYOUTS,
 } from "../constants/index.ts"
@@ -18,24 +17,20 @@ export const hexColorSchema = z
 
 const itemLabelSchema = z.string().trim().min(1).max(100)
 
-/** A Link's level: 0 at the top, d+1 inside the Section whose Heading is at depth d. Omitted: inside the Section above it. */
-const itemDepthSchema = z
-  .number()
-  .int()
-  .min(0)
-  .max(LINK_TREE_MAX_HEADING_DEPTH + 1)
-  .optional()
+/** A Link's level: 1 in the Group above it, 0 at the top level. Omitted: in the Group above it. */
+const itemDepthSchema = z.number().int().min(0).max(1).optional()
 
 /**
  * One Item as a client sends it: an existing Link on the tree's Domain, a URL
- * that becomes a new short Link there, or a Heading that starts a Section.
+ * that becomes a new short Link there, or a Heading that starts a Group.
  * Strict, so an object carrying two shapes is a 400 rather than silently
  * matching the first branch. Omitting `label` uses the target Link's name;
- * omitting an Item's `depth` puts it in the Section above it.
- * A collapsible Heading folds its Section away until a visitor opens it,
- * `layout` picks how its Section's Items are drawn, and `depth` nests it inside
- * the Folder before it. Whether that Folder exists depends on the whole list,
- * so `LinkTreeService` checks it.
+ * omitting an Item's `depth` puts it in the Group above it, and whether there
+ * is one depends on the whole list, so `LinkTreeService` checks it.
+ * A Heading's text may be empty: the Group then shows no name. A collapsible
+ * Heading folds its Group away until a visitor opens it, and `layout` picks
+ * how its Items are drawn. A Heading's `depth` is accepted only as 0, for
+ * clients written while Groups nested.
  */
 export const linkTreeItemInputSchema = z.union([
   z.strictObject({
@@ -45,10 +40,10 @@ export const linkTreeItemInputSchema = z.union([
   }),
   z.strictObject({ label: itemLabelSchema.optional(), url: urlSchema, depth: itemDepthSchema }),
   z.strictObject({
-    heading: itemLabelSchema,
+    heading: z.string().trim().max(100),
     collapsible: z.boolean().default(false),
     layout: z.enum(LINK_TREE_SECTION_LAYOUTS).default("list"),
-    depth: z.number().int().min(0).max(LINK_TREE_MAX_HEADING_DEPTH).default(0),
+    depth: z.literal(0).optional(),
   }),
 ])
 

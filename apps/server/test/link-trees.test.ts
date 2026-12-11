@@ -387,95 +387,64 @@ describe("the public page", () => {
     expect(bad.status).toBe(400)
   })
 
-  test("Folders nest through the API and open to their own views on the page", async () => {
-    const app = await h.createLink(editor.key, domain, { name: "App" })
-    const spec = await h.createLink(editor.key, domain, { name: "Spec" })
-    const tree = await createTree({
-      slug: "foldered",
-      items: [
-        { heading: "Design", layout: "folder" },
-        { link_id: app.id },
-        { heading: "Specs", layout: "folder", depth: 1 },
-        { link_id: spec.id },
-      ],
-    })
-    expect(tree.item_count).toBe(2)
-    expect(tree.tree.items[2]).toMatchObject({ type: "heading", layout: "folder", depth: 1 })
-    expect(tree.tree.items[1]).toMatchObject({ type: "link", link: { icon_url: null } })
-
-    const html = await (await page("foldered")).text()
-    expect(html).toContain('<a class="folder" href="#design" target="_self">')
-    expect(html).toContain('<section class="folder-view" id="specs">')
-    expect(html).toMatch(/id="specs">.*<a class="card" href="\/[^"]+">.*>Spec</)
-  })
-
-  test("a Heading nests only inside the Folder just before it", async () => {
+  test("Groups don't nest: Folder and icons layouts and a nested Heading are refused", async () => {
     const link = await h.createLink(editor.key, domain)
-    const orphan = await h.post("/api/v1/link-trees", editor.key, {
-      domain_id: domain,
-      name: "Orphan",
-      items: [{ heading: "Deep", depth: 1 }, { link_id: link.id }],
-    })
-    expect(orphan.status).toBe(400)
-    expect(await orphan.text()).toContain("depth")
-
-    const underList = await h.post("/api/v1/link-trees", editor.key, {
-      domain_id: domain,
-      name: "Under a list",
-      items: [{ heading: "List" }, { heading: "Child", layout: "folder", depth: 1 }],
-    })
-    expect(underList.status).toBe(400)
-
-    const tooDeep = await h.post("/api/v1/link-trees", editor.key, {
-      domain_id: domain,
-      name: "Too deep",
-      items: [
-        { heading: "A", layout: "folder" },
-        { heading: "B", layout: "folder", depth: 1 },
-        { heading: "C", layout: "folder", depth: 2 },
-        { heading: "D", layout: "folder", depth: 3 },
-      ],
-    })
-    expect(tooDeep.status).toBe(400)
+    for (const heading of [
+      { heading: "Design", layout: "folder" },
+      { heading: "Socials", layout: "icons" },
+      { heading: "Deep", depth: 1 },
+    ]) {
+      const res = await h.post("/api/v1/link-trees", editor.key, {
+        domain_id: domain,
+        name: "Nested",
+        items: [heading, { link_id: link.id }],
+      })
+      expect(res.status).toBe(400)
+    }
   })
 
-  test("a Link's depth puts it anywhere: after a Folder at the top, or back out of a Section", async () => {
+  test("a Group may have no name: the page shows its Links with no title", async () => {
+    const link = await h.createLink(editor.key, domain, { name: "Solo" })
+    const tree = await createTree({
+      slug: "unnamed",
+      items: [{ heading: "", layout: "grid", collapsible: true }, { link_id: link.id }],
+    })
+    expect(tree.tree.items[0]).toMatchObject({ type: "heading", label: "", layout: "grid" })
+    const html = await (await page("unnamed")).text()
+    expect(html).toMatch(/<section class="section"><ul class="grid"><li[^>]*><a[^>]*>Solo</)
+    expect(html).not.toContain("<summary")
+  })
+
+  test("a Link's depth puts it in the Group above it, or at the top level after it", async () => {
     const a = await h.createLink(editor.key, domain, { name: "A" })
     const b = await h.createLink(editor.key, domain, { name: "B" })
     const c = await h.createLink(editor.key, domain, { name: "C" })
-    const d = await h.createLink(editor.key, domain, { name: "D" })
     const tree = await createTree({
       slug: "interleaved",
       items: [
-        { heading: "Work", layout: "folder" },
-        // No depth: inside the Section above it, as before.
+        { heading: "Work" },
+        // No depth: in the Group above it, as before.
         { link_id: a.id },
-        { heading: "Docs", depth: 1 },
-        { link_id: b.id },
-        // Back out of Docs into Work, then out to the top level.
-        { link_id: c.id, depth: 1 },
-        { link_id: d.id, depth: 0 },
+        { link_id: b.id, depth: 1 },
+        // Out to the top level, after the Group.
+        { link_id: c.id, depth: 0 },
       ],
     })
-    expect(tree.tree.items.map((item) => item.depth)).toEqual([0, 1, 1, 2, 1, 0])
+    expect(tree.tree.items.flatMap((item) => (item.type === "link" ? [item.depth] : []))).toEqual([
+      1, 1, 0,
+    ])
 
     const html = await (await page("interleaved")).text()
-    const home = html.slice(
-      html.indexOf('<div class="home">'),
-      html.indexOf('<section class="folder-view"'),
-    )
-    expect(home.indexOf('href="#work"')).toBeLessThan(home.indexOf(">D<"))
-    // C sits in Work after the Docs Section, not in Docs.
-    expect(html).toMatch(/<h2 id="docs".*>B<.*<\/section>.*>C</)
+    expect(html).toMatch(/<h2 id="work".*>A<.*>B<.*<\/section><ul><li[^>]*><a[^>]*>C</)
 
-    // Deeper than a Section still open above it: refused, naming the entry.
-    const tooDeep = await h.post("/api/v1/link-trees", editor.key, {
+    // Depth 1 with no Group above it: refused, naming the entry.
+    const orphan = await h.post("/api/v1/link-trees", editor.key, {
       domain_id: domain,
-      name: "Too deep",
-      items: [{ heading: "Shop" }, { link_id: a.id, depth: 2 }],
+      name: "Orphan",
+      items: [{ link_id: a.id, depth: 1 }],
     })
-    expect(tooDeep.status).toBe(400)
-    expect(await tooDeep.text()).toContain(`"path":["items",1,"depth"]`)
+    expect(orphan.status).toBe(400)
+    expect(await orphan.text()).toContain(`"path":["items",0,"depth"]`)
   })
 
   test("a Heading is its own shape: it can't carry a link or a URL", async () => {

@@ -55,17 +55,16 @@ type ResolvedLinkTreeItem = {
   expires_at: number | null
   icon_url?: string | null
   thumbnail_url?: string | null
-  /** Absent from pages cached before Items had one: read as inside the Section above it. */
+  /** Absent from pages cached before Items had one: read as in the Group above it. */
   depth?: number
 }
 
 /**
- * A Heading as cached. `layout` is absent from pages cached before Section
- * layouts existed, read as "list"; `depth` from those cached before Folders, read as 0.
+ * A Heading as cached. `layout` is absent from pages cached before Group
+ * layouts existed, and may be one since removed: either reads as "list".
  */
 type ResolvedLinkTreeHeading = {
   heading: string
   collapsible: boolean
   layout?: LinkTreeSectionLayout
-  depth?: number
 }

@@ -23,7 +23,7 @@ import { LinkService, type PreparedLink } from "./LinkService.ts"
 type PreparedItem =
   | { label: string; link_id: string; depth: number }
   | { label: string | undefined; prepared: PreparedLink; depth: number }
-  | { heading: string; collapsible: boolean; layout: LinkTreeSectionLayout; depth: number }
+  | { heading: string; collapsible: boolean; layout: LinkTreeSectionLayout }
 
 /**
  * Link Trees: a Link of type `tree`, its page settings and its ordered Items.
@@ -237,8 +237,8 @@ export class LinkTreeService {
    * @param inputs - The Items, in order.
    * @returns The Items, ready for `writeItems`.
    * @throws {HttpError} 400 naming each Item whose Link is missing, on another
-   *   Domain, archived, or itself a Link Tree, and each entry nested deeper
-   *   than the entries before it allow (`LinkTreeUtil.placeItems`).
+   *   Domain, archived, or itself a Link Tree, and each Link at depth 1 with
+   *   no Group above it (`LinkTreeUtil.placeItems`).
    */
   private async prepareItems(
     domainId: string,
@@ -270,22 +270,15 @@ export class LinkTreeService {
       if (problem) issues.push({ code: "custom", path: ["items", i, "link_id"], message: problem })
     })
     const placed = LinkTreeUtil.placeItems(
-      inputs.map((item) =>
-        "heading" in item ? { layout: item.layout, depth: item.depth } : { depth: item.depth },
-      ),
+      inputs.map((item) => ("heading" in item ? { heading: true } : { depth: item.depth })),
     )
     placed.forEach(({ max }, i) => {
       const item = inputs[i]
-      if (item.depth === undefined || item.depth <= max) return
+      if ("heading" in item || item.depth === undefined || item.depth <= max) return
       issues.push({
         code: "custom",
         path: ["items", i, "depth"],
-        message:
-          "heading" in item
-            ? max === 0
-              ? "a heading can only nest inside a folder heading just before it"
-              : `must be at most ${max}: a heading nests only inside the folder heading just before it`
-            : `must be at most ${max}: a link sits in a section still open above it, or at the top level`,
+        message: "must be 0: depth 1 puts a link in the group above it, and there is none",
       })
     })
     if (issues.length) throw HttpError.validation("request validation failed", issues)
@@ -297,7 +290,6 @@ export class LinkTreeService {
             heading: item.heading,
             collapsible: item.collapsible,
             layout: item.layout,
-            depth: item.depth,
           }
         }
         if ("link_id" in item) {
@@ -346,7 +338,7 @@ export class LinkTreeService {
           link_id: null,
           collapsible: item.collapsible,
           layout: item.layout,
-          depth: item.depth,
+          depth: 0,
         })
         continue
       }

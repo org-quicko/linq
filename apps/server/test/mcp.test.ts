@@ -786,16 +786,16 @@ describe("tools/call", () => {
 })
 
 describe("link trees", () => {
-  test("create_link_tree builds the whole tree, nested folders and new links, as GET reads it", async () => {
+  test("create_link_tree builds the whole tree, groups and new links, as GET reads it", async () => {
     const existing = await h.createLink(editor.key, domain, { name: "Existing" })
     const { result } = await call(h, editor.key, "create_link_tree", {
       domain_id: domain,
       name: "Agent tree",
       slug: "agent-tree",
       items: [
-        { heading: "Design", layout: "folder" },
+        { heading: "Design", layout: "carousel" },
         { link_id: existing.id },
-        { heading: "Specs", layout: "folder", depth: 1 },
+        { heading: "" },
         { url: "https://example.com/spec", label: "Spec" },
         { heading: "Socials", layout: "grid" },
         { url: "https://example.com/x", label: "X" },
@@ -804,7 +804,7 @@ describe("link trees", () => {
     expect(result.isError).toBeUndefined()
     const tree = result.structuredContent
     expect(tree).toMatchObject({ type: "tree", slug: "agent-tree", item_count: 3 })
-    expect(tree.tree.items[2]).toMatchObject({ type: "heading", layout: "folder", depth: 1 })
+    expect(tree.tree.items[2]).toMatchObject({ type: "heading", label: "", layout: "list" })
     // Each url entry became a short link on the tree's domain.
     expect(tree.tree.items[3]).toMatchObject({ type: "link", label: "Spec" })
 
@@ -825,12 +825,12 @@ describe("link trees", () => {
     expect(await ids({ type: "tree" })).toContain(tree.id)
   })
 
-  test("a heading nested where no folder allows it is refused, naming the entry, and nothing is made", async () => {
+  test("a link placed in a group where there is none is refused, naming the entry, and nothing is made", async () => {
     const before = await linkCount(h)
     const { result } = await call(h, editor.key, "create_link_tree", {
       domain_id: domain,
-      name: "Orphan heading",
-      items: [{ url: "https://example.com/a" }, { heading: "Deep", depth: 1 }],
+      name: "Orphan link",
+      items: [{ url: "https://example.com/a", depth: 1 }],
     })
     expect(result.isError).toBe(true)
     expect(result.content[0].text).toContain("depth")
@@ -849,7 +849,7 @@ describe("link trees", () => {
     const { result: updated } = await call(h, editor.key, "update_link_tree", {
       id,
       name: "Edited",
-      items: [{ heading: "Only", layout: "folder" }, { link_id: kept }],
+      items: [{ heading: "Only", layout: "grid" }, { link_id: kept }],
     })
     expect(updated.isError).toBeUndefined()
     expect(updated.structuredContent).toMatchObject({ name: "Edited", item_count: 1 })

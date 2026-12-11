@@ -959,7 +959,7 @@
             }
           },
           "400": {
-            "description": "The body does not validate, the slug is reserved, an item's link is missing, archived, on another domain, or itself a tree, or a heading's depth does not nest inside a folder.",
+            "description": "The body does not validate, the slug is reserved, an item's link is missing, archived, on another domain, or itself a tree, or a link's depth is 1 with no group above it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1064,7 +1064,7 @@
             }
           },
           "400": {
-            "description": "The id or body does not validate, an item's link is not usable, or a heading's depth does not nest inside a folder.",
+            "description": "The id or body does not validate, an item's link is not usable, or a link's depth is 1 with no group above it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3056,7 +3056,7 @@
         "description": "`redirect` sends visitors to a destination; `tree` serves a Link Tree page."
       },
       "LinkTreeItemInput": {
-        "description": "One entry of the tree's ordered list: an existing redirect link on the tree's domain, a URL that becomes a new short link there, or a heading that starts a section. Every entry's `depth` places it: a heading at depth d+1 nests inside the folder heading at depth d just before it (only a folder holds headings), and a link at depth d+1 sits in the section whose heading is at depth d above it, or at the top level at depth 0, so links and sections interleave at any level. A link without `depth` sits in the section above it. Omitting `label` uses the target link's name; a URL item's label also names its new link. An entry deeper than the entries before it allow is a 400 naming `items.N.depth`.",
+        "description": "One entry of the tree's ordered list: an existing redirect link on the tree's domain, a URL that becomes a new short link there, or a heading that starts a group. A link's `depth` places it: 1 in the group above it, 0 on the top level, even after a group, so links and groups interleave; groups don't nest. A link without `depth` joins the group above it. Omitting `label` uses the target link's name; a URL item's label also names its new link. Depth 1 with no group above it is a 400 naming `items.N.depth`.",
         "oneOf": [
           {
             "type": "object",
@@ -3068,8 +3068,8 @@
               "depth": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 3,
-                "description": "The level it sits at: 0 is the top level, d+1 the section whose heading is at depth d above it. Omitted: inside the section above it."
+                "maximum": 1,
+                "description": "1: in the group above it. 0: on the top level. Omitted: in the group above it."
               },
               "label": {
                 "type": "string",
@@ -3092,8 +3092,8 @@
               "depth": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 3,
-                "description": "The level it sits at: 0 is the top level, d+1 the section whose heading is at depth d above it. Omitted: inside the section above it."
+                "maximum": 1,
+                "description": "1: in the group above it. 0: on the top level. Omitted: in the group above it."
               },
               "label": {
                 "type": "string",
@@ -3114,32 +3114,28 @@
             "properties": {
               "heading": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 100
+                "maxLength": 100,
+                "description": "The group's name; empty for a group shown with no title."
               },
               "collapsible": {
                 "type": "boolean",
                 "default": false,
-                "description": "Folds the section away until a visitor opens it. Ignored for a folder."
+                "description": "Folds the group away until a visitor opens it. Ignored for a group with no name."
               },
               "layout": {
                 "type": "string",
                 "enum": [
                   "list",
                   "grid",
-                  "carousel",
-                  "folder",
-                  "icons"
+                  "carousel"
                 ],
                 "default": "list",
-                "description": "How the section's links are drawn; `folder` makes it a folder, and `icons` a row of round icons, shown under the profile picture when the section is at the top level."
+                "description": "How the group's links are drawn."
               },
               "depth": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 2,
-                "default": 0,
-                "description": "0 is the top level; nests inside the folder heading just before it."
+                "const": 0,
+                "description": "Accepted only as 0, for clients written while groups nested."
               }
             }
           }
@@ -3224,7 +3220,9 @@
                             },
                             "depth": {
                               "type": "integer",
-                              "description": "The level it sits at: 0 is the top level, d+1 the section whose heading is at depth d above it."
+                              "minimum": 0,
+                              "maximum": 1,
+                              "description": "1: in the group above it. 0: on the top level."
                             },
                             "label": {
                               "type": "string"
@@ -3303,8 +3301,7 @@
                             "type",
                             "label",
                             "collapsible",
-                            "layout",
-                            "depth"
+                            "layout"
                           ],
                           "properties": {
                             "id": {
@@ -3326,21 +3323,14 @@
                               "enum": [
                                 "list",
                                 "grid",
-                                "carousel",
-                                "folder",
-                                "icons"
+                                "carousel"
                               ]
-                            },
-                            "depth": {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 2
                             }
                           }
                         }
                       ]
                     },
-                    "description": "The page's ordered list: links, and headings that start sections and folders."
+                    "description": "The page's ordered list: links, and headings that start groups."
                   }
                 }
               }

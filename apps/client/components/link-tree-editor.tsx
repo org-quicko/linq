@@ -16,10 +16,8 @@ import { skipToken } from "@reduxjs/toolkit/query/react"
 import { cn } from "cn"
 import {
   ArrowLeft,
-  AtSign,
   Check,
-  Folder,
-  FolderInput,
+  CornerDownRight,
   GripVertical,
   Link2,
   List,
@@ -69,8 +67,6 @@ import { useRun } from "../lib/hooks"
 import {
   applyDrop,
   buildOutline,
-  canHoldHeadings,
-  canPlace,
   type Drop,
   insertItem,
   moveInto,
@@ -88,10 +84,9 @@ import {
 
 /**
  * One entry while it is being edited: an existing Link, a URL that becomes one
- * on save, or a Heading that starts a Section (its `label` is the heading text).
- * `depth` places it (`LinkTreeUtil.placeItems`): a Heading's nests it inside
- * the Folder before it, a Link's puts it in the Section open above it at that
- * level, or at the top.
+ * on save, or a Heading that starts a Group (its `label` is the Group's name,
+ * which may be empty). A Link's `depth` puts it in the Group above it (1) or
+ * at the top level (0) (`LinkTreeUtil.placeItems`); a Heading's is always 0.
  */
 type ItemDraft = {
   key: string
@@ -134,8 +129,6 @@ const SECTION_LAYOUTS: { value: LinkTreeSectionLayout; label: string }[] = [
   { value: "list", label: "List" },
   { value: "grid", label: "Grid" },
   { value: "carousel", label: "Carousel" },
-  { value: "folder", label: "Folder" },
-  { value: "icons", label: "Icons" },
 ]
 
 const BUTTON_STYLES: { value: LinkTreeButtonStyle; label: string }[] = [
@@ -244,9 +237,6 @@ function LinkTreeForm({
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial)
   const accentValid = HEX.test(draft.accent)
   const full = draft.items.length >= LINK_TREE_MAX_ITEMS
-  const blankHeading = draft.items.some(
-    (item) => item.target.kind === "heading" && !item.label.trim(),
-  )
 
   // A reload or closed tab would lose the draft; the browser asks first.
   // ponytail: sidebar navigation isn't guarded, the App Router has no blocker API yet.
@@ -323,7 +313,7 @@ function LinkTreeForm({
         <Button
           type="button"
           className="cursor-pointer"
-          disabled={saving || !draft.name.trim() || !accentValid || !domainId || blankHeading}
+          disabled={saving || !draft.name.trim() || !accentValid || !domainId}
           onClick={submit}
         >
           {mode === "create" ? "Create link tree" : "Save changes"}
@@ -634,13 +624,13 @@ function AccentHint({ accent, style }: { accent: string; style: LinkTreeButtonSt
 }
 
 /**
- * The Items, drawn as the page nests them: each Section and Folder is a box
- * holding its Links, and a Folder also holds the boxes nested in it, so what
- * belongs where is never a guess. Each box adds straight into itself. A Link
- * drags, or moves with the arrow keys on its handle, through the list and
- * into whichever box it lands in; dropping it on a box's header puts it first
- * in that box. A box moves the same way among its siblings, taking everything
- * inside it along. No reorder animation: it repeats many times in one edit.
+ * The Items, drawn as the page groups them: each Group is a box holding its
+ * Links, so what belongs where is never a guess, and Links can also sit at
+ * the top level between Groups. Each box adds straight into itself. A Link
+ * drags, or moves with the arrow keys on its handle, to any place in the
+ * list; dropping it on a box's header puts it first in that box. A box moves
+ * the same way among the top level's entries, taking its Links along. No
+ * reorder animation: it repeats many times in one edit.
  */
 function ItemsEditor({
   items,
@@ -751,33 +741,17 @@ function ItemsEditor({
     dragging !== null && drop?.key === key && drop.at === at
   const boxName = (key: string) => {
     const item = items.find((other) => other.key === key)
-    const node = outline.byKey.get(key)
-    return item?.label.trim() || (node?.folder ? "folder" : "section")
+    return item?.label.trim() || "unnamed group"
   }
 
-  // Every place an Item can go, in page order: the top level, then each box,
-  // indented by how deep it sits, as the Move to menu lists them.
-  const destinations: Destination[] = [
-    { key: null, name: "Top level", depth: 0, folder: false, icons: false },
-  ]
+  // Every place a Link can go, in page order: the top level, then each Group.
+  const destinations: Destination[] = [{ key: null, name: "Top level", depth: 0 }]
   // Boxes are keyed in list order, which is page order.
   for (const node of outline.byKey.values()) {
-    const target = items[node.index].target
-    destinations.push({
-      key: node.key,
-      name: boxName(node.key),
-      depth: node.depth + 1,
-      folder: node.folder,
-      icons: target.kind === "heading" && target.layout === "icons",
-    })
+    destinations.push({ key: node.key, name: boxName(node.key), depth: node.depth + 1 })
   }
   /** The box an entry sits in, or null at the top level. */
   const containerOf = (key: string) => outline.parentOf.get(key)?.key ?? null
-  /** Whether a box is `node` or sits inside it. */
-  const within = (key: string, node: OutlineNode) => {
-    for (let at = outline.byKey.get(key) ?? null; at; at = at.parent) if (at === node) return true
-    return false
-  }
 
   function handle(item: ItemDraft, onKey: (step: -1 | 1) => void) {
     return (
@@ -886,7 +860,6 @@ function ItemsEditor({
     const item = items[node.index]
     if (item.target.kind !== "heading") return null
     const name = boxName(node.key)
-    const holdsHeadings = canHoldHeadings(node)
     const empty = node.entries.length === 0
     return (
       <li
@@ -894,7 +867,7 @@ function ItemsEditor({
         {...dragProps(item.key)}
         className={cn(
           "relative flex flex-col rounded-xl border transition-[opacity,box-shadow] duration-150",
-          node.folder ? "bg-muted/50" : "bg-muted/20",
+          "bg-muted/30",
           dragging === item.key && "opacity-50",
           (marked(item.key, "first") || marked(item.key, "last")) && "ring-2 ring-ring/60",
           marked(item.key, "before") && LINE_ABOVE,
@@ -918,22 +891,13 @@ function ItemsEditor({
           <HeadingFields
             item={item}
             target={item.target}
-            sectionUrl={pageUrl ? `${pageUrl}#${anchors.get(item.key)}` : undefined}
+            sectionUrl={
+              pageUrl && anchors.get(item.key) ? `${pageUrl}#${anchors.get(item.key)}` : undefined
+            }
             inputRef={track(titles.current, item.key)}
             onChange={(next) =>
               onChange(items.map((other) => (other.key === item.key ? next : other)))
             }
-          />
-          <MoveMenu
-            name={name}
-            destinations={destinations
-              .filter((d) => d.key === null || (d.folder && !within(d.key, node)))
-              .map((d) => ({
-                ...d,
-                current: d.key === (node.parent?.key ?? null),
-                disabled: !canPlace(items, item.key, d.key),
-              }))}
-            onMove={(to) => onChange(moveInto(items, item.key, to))}
           />
           <IconButton
             icon={X}
@@ -955,7 +919,7 @@ function ItemsEditor({
           ) : null}
           {empty && openBox !== node.key ? (
             <p className="px-1 text-xs text-muted-foreground">
-              Empty. Add a link{holdsHeadings ? ", a section or a folder" : ""}, or drag one here.
+              Empty. Add a link, or drag one here.
             </p>
           ) : null}
           {openBox === node.key ? (
@@ -965,11 +929,6 @@ function ItemsEditor({
               disabled={full}
               onClose={() => setAddTo(null)}
               onAdd={(next) => add(insertItem(items, node.key, next), next.key)}
-              onHeading={
-                holdsHeadings
-                  ? (next) => add(insertItem(items, node.key, next), next.key)
-                  : undefined
-              }
             />
           ) : (
             <Button
@@ -991,9 +950,7 @@ function ItemsEditor({
   return (
     <div className="flex flex-col gap-2">
       {items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No items yet. Add a link, a section or a folder below.
-        </p>
+        <p className="text-sm text-muted-foreground">No items yet. Add a link or a group below.</p>
       ) : null}
       {outline.entries.length ? (
         <ol className="flex flex-col gap-2">{outline.entries.map(entry)}</ol>
@@ -1033,11 +990,11 @@ function ItemsEditor({
 }
 
 /**
- * A Heading's row: its text, how its Section lays out, whether it folds away
- * (not a Folder, which opens to its own view instead), how deep it nests, and
- * a link straight to it. The text is required; Save stays disabled while it is
- * blank. The link is offered only once the tree is saved as shown, since
- * before that the anchor may not exist on the live page.
+ * A Group's header: its name, how it lays out, whether it folds away, and a
+ * link straight to it. The name is optional: an unnamed Group shows its Links
+ * with no title above them, so it can't fold and has no link. The link is
+ * offered only once the tree is saved as shown, since before that the anchor
+ * may not exist on the live page.
  */
 function HeadingFields({
   item,
@@ -1048,7 +1005,7 @@ function HeadingFields({
 }: {
   item: ItemDraft
   target: Extract<ItemDraft["target"], { kind: "heading" }>
-  /** The live page's URL with this Section's anchor; absent until saved. */
+  /** The live page's URL with this Group's anchor; absent until saved, or with no name. */
   sectionUrl?: string
   inputRef: (el: HTMLInputElement | null) => void
   onChange: (item: ItemDraft) => void
@@ -1056,25 +1013,16 @@ function HeadingFields({
   const switchId = useId()
   const setTarget = (patch: Partial<typeof target>) =>
     onChange({ ...item, target: { ...target, ...patch } })
-  const folder = target.layout === "folder"
-  const icons = target.layout === "icons"
-  const name = folder ? "Folder name" : "Section title"
+  const named = Boolean(item.label.trim())
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5 py-0.5">
       <div className="flex min-w-0 items-center gap-1">
-        {folder ? (
-          <Folder aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        ) : icons ? (
-          <AtSign aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        ) : (
-          <List aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        )}
+        <List aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
         <input
           ref={inputRef}
-          aria-label={name}
-          aria-invalid={!item.label.trim() || undefined}
+          aria-label="Group name"
           value={item.label}
-          placeholder={name}
+          placeholder="Group name (optional)"
           maxLength={100}
           onChange={(event) => onChange({ ...item, label: event.target.value })}
           className="h-7 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 text-sm font-semibold outline-none transition-[border-color,box-shadow] duration-150 placeholder:font-normal placeholder:text-muted-foreground hover:border-input focus:border-ring focus:ring-3 focus:ring-ring/50"
@@ -1082,16 +1030,12 @@ function HeadingFields({
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
         <Segmented
-          label="Section layout"
+          label="Group layout"
           value={target.layout}
           options={SECTION_LAYOUTS}
           onChange={(layout) => setTarget({ layout })}
         />
-        {icons ? (
-          <span className="text-xs text-muted-foreground">
-            {target.depth === 0 ? "Shown as icons under your picture" : "Shown as a row of icons"}
-          </span>
-        ) : folder ? null : (
+        {named ? (
           <label
             htmlFor={switchId}
             className="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-muted-foreground"
@@ -1105,14 +1049,16 @@ function HeadingFields({
             />
             Collapsible
           </label>
-        )}
-        <span className="ml-auto">
-          {sectionUrl ? (
-            <CopyButton value={sectionUrl} label="Copy link" />
-          ) : (
-            <span className="text-xs text-muted-foreground">Save to copy its link</span>
-          )}
-        </span>
+        ) : null}
+        {named ? (
+          <span className="ml-auto">
+            {sectionUrl ? (
+              <CopyButton value={sectionUrl} label="Copy link" />
+            ) : (
+              <span className="text-xs text-muted-foreground">Save to copy its link</span>
+            )}
+          </span>
+        ) : null}
       </div>
     </div>
   )
@@ -1129,14 +1075,11 @@ type Destination = {
   key: string | null
   name: string
   depth: number
-  folder: boolean
-  icons: boolean
 }
 
 /**
- * Moves an Item or a box to another box in one step, without dragging. The
- * destinations read as the tree they are: each indented by how deep it sits,
- * the current one checked, and the ones it can't go to (too deep) disabled.
+ * Moves a Link to a Group, or to the top level, in one step, without
+ * dragging. The Groups sit indented under the top level, the current one checked.
  */
 function MoveMenu({
   name,
@@ -1150,7 +1093,7 @@ function MoveMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton icon={FolderInput} label={`Move ${name} to…`} />
+        <IconButton icon={CornerDownRight} label={`Move ${name} to…`} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto max-w-72 min-w-52">
         <DropdownMenuLabel className="text-xs text-muted-foreground">Move to</DropdownMenuLabel>
@@ -1163,10 +1106,6 @@ function MoveMenu({
           >
             {destination.key === null ? (
               <ListTree className="text-muted-foreground" />
-            ) : destination.folder ? (
-              <Folder className="text-muted-foreground" />
-            ) : destination.icons ? (
-              <AtSign className="text-muted-foreground" />
             ) : (
               <List className="text-muted-foreground" />
             )}
@@ -1183,7 +1122,7 @@ function MoveMenu({
 
 /**
  * Adds to one box: pick an existing short link on the tree's Domain, or paste
- * a URL; in a box that can hold them, start a Folder or a Section too.
+ * a URL; at the top level, start a Group too.
  */
 function AddItem({
   title,
@@ -1198,7 +1137,7 @@ function AddItem({
   domainId: string
   disabled: boolean
   onAdd: (item: ItemDraft) => void
-  /** Adds a Folder or Section; absent where none can go, such as inside a Section. */
+  /** Adds a Group; absent inside one, since Groups don't nest. */
   onHeading?: (item: ItemDraft & { target: { kind: "heading" } }) => void
   /** Closes the panel; absent on the top level's, which stays open. */
   onClose?: () => void
@@ -1231,27 +1170,24 @@ function AddItem({
       <div className="flex items-center justify-between gap-2">
         <span className="truncate text-xs font-medium text-muted-foreground">{title}</span>
         <div className="-my-1 flex shrink-0 items-center gap-1">
-          {onHeading
-            ? (["folder", "list"] as const).map((layout) => (
-                <Button
-                  key={layout}
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="cursor-pointer"
-                  onClick={() =>
-                    onHeading({
-                      key: crypto.randomUUID(),
-                      label: "",
-                      target: { kind: "heading", collapsible: false, layout, depth: 0 },
-                    })
-                  }
-                >
-                  {layout === "folder" ? <Folder /> : <Plus />}
-                  {layout === "folder" ? "Folder" : "Section"}
-                </Button>
-              ))
-            : null}
+          {onHeading ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="cursor-pointer"
+              onClick={() =>
+                onHeading({
+                  key: crypto.randomUUID(),
+                  label: "",
+                  target: { kind: "heading", collapsible: false, layout: "list", depth: 0 },
+                })
+              }
+            >
+              <Plus />
+              Group
+            </Button>
+          ) : null}
           {onClose ? (
             <IconButton icon={X} label="Close" className="size-7" onClick={onClose} />
           ) : null}
@@ -1318,8 +1254,8 @@ function AddItem({
  * injected `<base target="_blank">` turns every Item click into a blocked
  * popup, so the preview stays put while still scrolling and showing hover.
  * Its `href` is the frame's own address: a srcdoc frame otherwise resolves
- * links against this page, so a Folder's `#anchor` would load the Client UI
- * inside the phone instead of opening the Folder. The injected style hides
+ * links against this page, so a Group's `#anchor` would load the Client UI
+ * inside the phone instead of scrolling to the Group. The injected style hides
  * the frame's scrollbar; the preview still scrolls.
  */
 function PhonePreview({ page }: { page: LinkTreePage }) {
@@ -1362,7 +1298,7 @@ function draftFrom(tree: LinkTree | undefined, mode: "create" | "edit"): Draft {
               kind: "heading",
               collapsible: item.collapsible,
               layout: item.layout,
-              depth: item.depth,
+              depth: 0,
             },
           },
         ]
@@ -1391,7 +1327,7 @@ function draftFrom(tree: LinkTree | undefined, mode: "create" | "edit"): Draft {
 
 /** What an Item shows when its label is left empty, as the server will name it. */
 function targetName(item: ItemDraft): string {
-  if (item.target.kind === "heading") return item.label.trim() || "section"
+  if (item.target.kind === "heading") return item.label.trim() || "unnamed group"
   if (item.target.kind === "link") return item.target.name
   try {
     return new URL(item.target.url).host
@@ -1406,7 +1342,6 @@ function itemInput(item: ItemDraft): LinkTreeItemInput {
       heading: item.label.trim(),
       collapsible: item.target.collapsible,
       layout: item.target.layout,
-      depth: item.target.depth,
     }
   }
   const label = item.label.trim() || undefined
@@ -1426,10 +1361,9 @@ function previewPage(draft: Draft): LinkTreePage {
     items: draft.items.map((item) =>
       item.target.kind === "heading"
         ? {
-            heading: item.label.trim() || (item.target.layout === "folder" ? "Folder" : "Section"),
+            heading: item.label.trim(),
             collapsible: item.target.collapsible,
             layout: item.target.layout,
-            depth: item.target.depth,
           }
         : {
             label: item.label.trim() || targetName(item),
@@ -1443,16 +1377,14 @@ function previewPage(draft: Draft): LinkTreePage {
 }
 
 /**
- * Lowers each entry to the deepest the entries before it allow
- * (`LinkTreeUtil.placeItems`), after a move, a removal or a layout change
- * takes its Folder away, so the draft never holds a nesting the server would refuse.
+ * Moves a Link to the top level when a move or a removal leaves it with no
+ * Group above it (`LinkTreeUtil.placeItems`), so the draft never holds a
+ * depth the server would refuse.
  */
 function placeItems(items: ItemDraft[]): ItemDraft[] {
   const placed = LinkTreeUtil.placeItems(
     items.map(({ target }) =>
-      target.kind === "heading"
-        ? { layout: target.layout, depth: target.depth }
-        : { depth: target.depth },
+      target.kind === "heading" ? { heading: true as const } : { depth: target.depth },
     ),
   )
   return items.map((item, i) =>

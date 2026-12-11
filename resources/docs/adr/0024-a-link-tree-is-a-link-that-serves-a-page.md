@@ -182,3 +182,16 @@ cached before this, still joins the Section above it, so older clients and
 cached pages are unchanged; the migration backfilled every stored Item with
 that Section's depth plus one. The page draws each level's entries in order:
 a run of Links as one list, a run of Folders as one grid.
+
+## Amendment – 2026-12-11: Flat Groups; Folders and icons removed
+
+Folders and the icons row are gone, and Sections are now called Groups in the
+editor and docs. Groups don't nest: a Heading always sits at the top level, and
+a Link at depth 1 is in the Group above it, one at 0 on the top level, so Links
+and Groups still interleave. A Heading's text may be empty: the Group then
+shows its Links with no title, can't fold, and has no anchor. Migration 0018
+turns stored Folder and icons Groups into lists, sets every Heading to depth 0,
+and moves each nested Link into the Group just above it, so no Link leaves a
+page; a check constraint now holds depth to 0 or 1, and 0 for a Heading. A page
+cached before this draws any Folder or icons Group as a list. In a list, a Link
+with a preview image shows it above its label, as a grid tile does.

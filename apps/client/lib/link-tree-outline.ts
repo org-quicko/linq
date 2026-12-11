@@ -1,10 +1,10 @@
-import { LINK_TREE_MAX_HEADING_DEPTH, type LinkTreeSectionLayout } from "@linq/shared"
+import type { LinkTreeSectionLayout } from "@linq/shared"
 
 /**
- * A Link Tree's Items are one flat list, each with a depth: a Heading's nests
- * it in the Folder above it, and a Link's puts it in the Section open above it
- * at that level, or at the top (`LinkTreeUtil.placeItems`). So Links and boxes
- * interleave at any level. The editor draws the list as nested boxes; this
+ * A Link Tree's Items are one flat list, each with a depth: a Heading starts
+ * a Group at the top level (0), and a Link sits in the Group above it (1) or
+ * at the top level (0), even after a Group (`LinkTreeUtil.placeItems`). The
+ * editor draws each Group as a box; this
  * module reads it as that outline and makes every structural edit on the flat
  * list, so the saved shape never changes.
  */
@@ -20,7 +20,6 @@ export type OutlineNode = {
   /** One past the last index of its block: the Heading and everything in it. */
   end: number
   depth: number
-  folder: boolean
   /** Indexes of what it holds directly, Links and Headings, in order. */
   entries: number[]
   parent: OutlineNode | null
@@ -50,7 +49,6 @@ export function buildOutline(items: OutlineItem[]): Outline {
       index,
       end: items.length,
       depth,
-      folder: item.target.layout === "folder",
       entries: [],
       parent,
     }
@@ -60,30 +58,14 @@ export function buildOutline(items: OutlineItem[]): Outline {
   return outline
 }
 
-/** Whether a Folder can take a Heading inside it. */
-export function canHoldHeadings(node: OutlineNode): boolean {
-  return node.folder && node.depth < LINK_TREE_MAX_HEADING_DEPTH
-}
-
 /** Where an entry's block ends: a box's end, or just past a Link. */
 function blockEnd(outline: Outline, index: number, key: string): number {
   return outline.byKey.get(key)?.end ?? index + 1
 }
 
-/** The deepest Heading inside a box, itself included. */
-function deepest(items: OutlineItem[], node: OutlineNode): number {
-  let max = node.depth
-  for (let i = node.index; i < node.end; i++) {
-    const target = items[i].target
-    if (target.kind === "heading") max = Math.max(max, target.depth)
-  }
-  return max
-}
-
 /**
  * Whether an entry can sit in a box (`container` null: the top level). A Link
- * fits in any box; a box only in a Folder, never inside itself, and never so
- * deep that a Heading in it would pass `LINK_TREE_MAX_HEADING_DEPTH`.
+ * fits in any box; a box only at the top level.
  */
 export function canPlace(items: OutlineItem[], key: string, container: string | null): boolean {
   const outline = buildOutline(items)
@@ -93,11 +75,7 @@ export function canPlace(items: OutlineItem[], key: string, container: string | 
   if (container !== null && !target) return false
   // Never into itself or anything inside it.
   if (target && target.index >= index && target.index < blockEnd(outline, index, key)) return false
-  const node = outline.byKey.get(key)
-  if (!node) return true
-  if (!target) return true
-  if (!canHoldHeadings(target)) return false
-  return deepest(items, node) - node.depth + target.depth + 1 <= LINK_TREE_MAX_HEADING_DEPTH
+  return !target || !outline.byKey.has(key)
 }
 
 /** Takes an entry's block out, re-levelled to sit at `depth`. */

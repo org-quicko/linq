@@ -25,7 +25,6 @@ export class LinkTreeRowsToResolvedLinkTreeConverter {
               heading: item.label,
               collapsible: item.collapsible,
               layout: item.layout,
-              depth: item.depth,
             }
           : {
               label: item.label,

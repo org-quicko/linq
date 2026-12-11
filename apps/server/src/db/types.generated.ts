@@ -73,7 +73,7 @@ export interface DB {
     /** Null for a Heading. */
     link_id: string | null
     collapsible: Generated<boolean>
-    layout: Generated<"list" | "grid" | "carousel" | "folder" | "icons">
+    layout: Generated<"list" | "grid" | "carousel">
     depth: Generated<number>
   }
   rules: {

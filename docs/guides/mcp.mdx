@@ -92,7 +92,7 @@ A key sees only the tools its claims allow. The claim column is what the tool ne
 | `list_link_rules` | A link's rules, in order | `read Link` |
 | `set_link_rules` | Replace a link's rules (`[]` removes them all) | `update Link` |
 | `list_tags` | Tags in use, most used first | `read Link` |
-| `get_link_tree` | A link tree's page and its whole ordered list of links, sections and folders | `read Link` |
+| `get_link_tree` | A link tree's page and its whole ordered list of links and groups | `read Link` |
 | `create_link_tree` | Create a link tree in one step, new short links included | `create Link` |
 | `update_link_tree` | Change a link tree; `items` replaces the whole list | `update Link` |
 | `list_qr_codes`, `get_qr_code` | Saved QR codes | `read QrCode` |
@@ -106,7 +106,7 @@ A key sees only the tools its claims allow. The claim column is what the tool ne
 
 ### Link trees
 
-A [link tree](/concepts/link-trees) is a link, so `list_links` with `type: "tree"` finds one, and `archive_link` and `restore_link` archive and restore it. `create_link_tree` takes the whole tree in one call and builds it, with any short links its `url` entries create, in one transaction, or nothing at all. Each entry of `items` is an existing link (`link_id`), a destination that becomes a new short link (`url`), or a heading (`heading`, with `layout` and `depth`) that starts a section or a folder. A heading nests one level inside the folder heading just before it, at most three levels deep; get that wrong and the result names the entry, e.g. `items.3.depth`, so the agent can fix it and try again.
+A [link tree](/concepts/link-trees) is a link, so `list_links` with `type: "tree"` finds one, and `archive_link` and `restore_link` archive and restore it. `create_link_tree` takes the whole tree in one call and builds it, with any short links its `url` entries create, in one transaction, or nothing at all. Each entry of `items` is an existing link (`link_id`), a destination that becomes a new short link (`url`), or a heading (`heading`, with `layout`) that starts a group. A link's `depth` puts it in the group above it (`1`) or on the top level (`0`); depth `1` with no group above it fails, and the result names the entry, e.g. `items.3.depth`, so the agent can fix it and try again.
 
 To change a tree, read it with `get_link_tree`, edit the list, and send the whole list back with `update_link_tree`. Adding a `url` entry also needs `create Link`. Favicons and preview images come from each link's destination; the agent never sets them.
 

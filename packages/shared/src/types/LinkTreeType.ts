@@ -31,23 +31,16 @@ export type LinkTreeStyle = {
  */
 export type LinkTreeItem = LinkTreeLinkItem | LinkTreeHeading
 
-/**
- * A Heading: the Items after it, up to the next Heading, are its Section.
- * `depth` nests it inside the Folder before it (0 is the top level).
- */
+/** A Heading: it starts a Group, named by its `label`, which may be empty. */
 export type LinkTreeHeading = {
   id: string
   type: "heading"
   label: string
   collapsible: boolean
   layout: LinkTreeSectionLayout
-  depth: number
 }
 
-/**
- * An Item, with the Link it targets. `depth` says which Section it sits in:
- * 0 is the top level, d+1 the Section whose Heading is at depth d above it.
- */
+/** An Item, with the Link it targets. `depth` 1 puts it in the Group above it, 0 at the top level. */
 export type LinkTreeLinkItem = {
   id: string
   type: "link"
@@ -95,15 +88,16 @@ export type LinkTreePage = LinkTreeStyle & {
 }
 
 /**
- * One entry of a page: an Item's button, or a Heading that starts a Section.
- * `icon` and a Heading's `depth` are absent from pages cached before Folders
- * existed: read as no icon and the top level; `image` from pages cached before
- * thumbnails, read as none; an Item's `depth` from pages cached before Items
- * had one, read as inside the Section above it (`LinkTreeUtil.placeItems`).
+ * One entry of a page: an Item's button, or a Heading that starts a Group.
+ * `icon` is absent from pages cached before Items had one, and `image` from
+ * those cached before thumbnails: read as none. An Item's `depth` is absent
+ * from pages cached before Items had one: read as in the Group above it
+ * (`LinkTreeUtil.placeItems`). A Heading's `layout` may be one no longer
+ * offered, on a page cached before it was removed: read as `list`.
  */
 export type LinkTreePageEntry =
   | { label: string; url: string; icon?: string | null; image?: string | null; depth?: number }
-  | { heading: string; collapsible: boolean; layout: LinkTreeSectionLayout; depth?: number }
+  | { heading: string; collapsible: boolean; layout?: LinkTreeSectionLayout }
 
 /** A `link_trees` row. */
 export type LinkTreeRow = LinkTreeStyle & { link_id: string }
@@ -118,7 +112,7 @@ export type LinkTreeItemRow = {
   link_id: string | null
   collapsible: boolean
   layout: LinkTreeSectionLayout
-  /** Its nesting level: a Heading's, or for an Item, that of the Section it sits in plus one. */
+  /** An Item's level: 1 in the Group above it, 0 at the top level. Always 0 for a Heading. */
   depth: number
 }
 
