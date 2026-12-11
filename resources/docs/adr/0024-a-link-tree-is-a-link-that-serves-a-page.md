@@ -156,3 +156,15 @@ because the page has no script to hide an `<img>` that fails: a failed picture
 leaves the favicon or a plain tile instead of a broken-image icon. Visitors'
 browsers load these images from the destination's own hosts, as they already
 did favicons; the CSP's `img-src http: https: data:` allows it.
+
+## Amendment – 2026-12-11: Icons
+
+A fifth Section layout, `icons` (migration 0016), draws a Section's Links as
+a row of round icons, each the Link's favicon or else its initial, named by
+its label. A top-level icons Section is drawn in the header, under the
+description, wherever its Heading sits in the list: that is where other
+link-in-bio pages put social profiles. One nested in a Folder draws in place.
+It is a layout rather than a separate list of social links on the tree, so it
+reuses Items, ordering, favicons, the editor and the API unchanged. The icons
+are favicons, not monochrome brand glyphs: the page fetches nothing of its
+own, and keeping a glyph set per platform current is a cost with no end.

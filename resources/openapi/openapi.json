@@ -3116,10 +3116,11 @@
                   "list",
                   "grid",
                   "carousel",
-                  "folder"
+                  "folder",
+                  "icons"
                 ],
                 "default": "list",
-                "description": "How the section's links are drawn; `folder` makes it a folder."
+                "description": "How the section's links are drawn; `folder` makes it a folder, and `icons` a row of round icons, shown under the profile picture when the section is at the top level."
               },
               "depth": {
                 "type": "integer",
@@ -3309,7 +3310,8 @@
                                 "list",
                                 "grid",
                                 "carousel",
-                                "folder"
+                                "folder",
+                                "icons"
                               ]
                             },
                             "depth": {

@@ -14,7 +14,7 @@ A self-hosted platform for short links.
 - **Custom domains with automatic HTTPS** through optional Caddy sync.
 - **REST API** with scoped API keys (spec in `resources/openapi/`).
 - **Link Trees**: one short link that serves a page of your other links, in
-  sections (list, grid or carousel) and nested folders, with each
+  sections (list, grid, carousel or a row of social icons) and nested folders, with each
   destination's preview image (see `docs/concepts/link-trees.mdx`).
 - **MCP server** at `/api/mcp`, so AI agents (Claude Code, Codex, Cursor) can
   manage links and link trees and read analytics with an API key (see

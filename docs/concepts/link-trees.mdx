@@ -48,7 +48,13 @@ Mark a heading **collapsible** to fold its section away until a visitor taps the
 ]
 ```
 
-Give a heading a **layout** to change how its section draws its items: `list` (the default, one column), `grid` (two columns) or `carousel` (a row visitors swipe sideways).
+Give a heading a **layout** to change how its section draws its items: `list` (the default, one column), `grid` (two columns), `carousel` (a row visitors swipe sideways), or `icons` (a row of round icons, one per link).
+
+An `icons` section at the top level shows under your profile picture and description, wherever its heading sits in the list, as social links do on other link-in-bio pages. Each icon is the link's favicon, and its label names it for screen readers and on hover.
+
+```json
+{ "heading": "Socials", "layout": "icons" }
+```
 
 ```json
 { "heading": "Shop", "layout": "carousel" }

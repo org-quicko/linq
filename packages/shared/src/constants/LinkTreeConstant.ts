@@ -9,10 +9,11 @@ export const LINK_TREE_BUTTON_STYLES = ["filled", "outline", "soft"] as const
 
 /**
  * How a Section lays out its Items: a column, a two-column grid, a row that
- * swipes sideways, or a Folder: a card that opens to its own view, and the
- * only layout that can hold Headings nested below it.
+ * swipes sideways, a Folder (a card that opens to its own view, and the only
+ * layout that can hold Headings nested below it), or icons: a row of round
+ * icons, drawn under the profile picture when the Section is at the top level.
  */
-export const LINK_TREE_SECTION_LAYOUTS = ["list", "grid", "carousel", "folder"] as const
+export const LINK_TREE_SECTION_LAYOUTS = ["list", "grid", "carousel", "folder", "icons"] as const
 
 /** The deepest a Heading nests. 0 is the top level, so Folders go three levels deep. */
 export const LINK_TREE_MAX_HEADING_DEPTH = 2

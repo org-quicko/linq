@@ -17,7 +17,7 @@ const ITEMS_GUIDE = [
   `items is the page's whole ordered list, at most ${LINK_TREE_MAX_ITEMS} entries. Each entry is one of:`,
   "{link_id} an existing active short link on the tree's domain (find one with list_links);",
   "{url} a destination that becomes a new short link on that domain;",
-  "{heading, layout, depth, collapsible} a heading that starts a section: the entries after it, up to the next heading, belong to it. layout is list, grid, carousel or folder.",
+  "{heading, layout, depth, collapsible} a heading that starts a section: the entries after it, up to the next heading, belong to it. layout is list, grid, carousel, folder or icons; a top-level icons section shows as a row of round icons under the profile picture, for social profiles.",
   `A folder opens to its own view and can hold headings: give a heading depth d+1 to put it inside the folder heading at depth d just before it (depth 0 is the top level, at most ${LINK_TREE_MAX_HEADING_DEPTH}). Only a folder can hold headings, and a folder's own links come before the folders nested in it.`,
   "Pictures (favicon, preview image) come from each link's destination; there is nothing to set.",
 ].join(" ")

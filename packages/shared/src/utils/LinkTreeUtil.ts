@@ -144,6 +144,10 @@ export class LinkTreeUtil {
           continue
         }
         flush()
+        if (layout === "icons") {
+          html += icons(node, text, id)
+          continue
+        }
         // <details> folds the Section with no script, which the page's CSP forbids anyway.
         // The anchor sits on the summary, inside <details>, so browsers that reveal a
         // fragment's ancestors open a folded Section when its link is followed.
@@ -154,7 +158,28 @@ export class LinkTreeUtil {
       flush()
       return html
     }
-    const home = (root.items.length ? list(root.items) : "") + sections(root.children)
+    // An icons Section draws its Links as a row of round icons: each Link's
+    // favicon, else its initial, named by its label. The Heading names the
+    // row for screen readers rather than showing. A top-level one sits in the
+    // header, under the description, wherever it is in the list.
+    const icons = (node: PageNode, text: string, id: string) =>
+      `<nav class="icons" id="${id}" aria-label="${e(text)}"><ul>${node.items
+        .map(
+          (item) =>
+            `<li><a href="${e(item.url)}" aria-label="${e(item.label)}" title="${e(item.label)}">${
+              item.icon
+                ? `<span class="glyph" style="background-image:${e(`url(${LinkTreeUtil.cssString(item.icon)})`)}"></span>`
+                : initial(item.label)
+            }</a></li>`,
+        )
+        .join("")}</ul></nav>`
+    const top = root.children.filter((node) => node.count > 0 && node.heading?.layout === "icons")
+    const socials = top
+      .map((node) => icons(node, node.heading?.text ?? "", node.heading?.id ?? ""))
+      .join("")
+    const home =
+      (root.items.length ? list(root.items) : "") +
+      sections(root.children.filter((node) => !top.includes(node)))
 
     // Every Folder, at any depth, gets a view of its own, shown by CSS :target
     // when its anchor is in the address, so opening one needs no script.
@@ -201,6 +226,7 @@ export class LinkTreeUtil {
       `<style>:root{--accent:${accent};--on-accent:${onAccent}}${LinkTreeUtil.CSS}</style></head>` +
       `<body><main><div class="home"><header style="--i:0">${avatar}<h1>${title}</h1>` +
       (description ? `<p>${description}</p>` : "") +
+      socials +
       `</header>` +
       home +
       `</div>${views.join("")}</main></body></html>`
@@ -348,6 +374,13 @@ header{display:flex;flex-direction:column;align-items:center;gap:12px;text-align
 .monogram{display:grid;place-items:center;background:var(--accent);color:var(--on-accent);font-size:34px;font-weight:600}
 h1{margin-top:4px;font-size:20px;font-weight:600;line-height:1.3;letter-spacing:-.01em;text-wrap:balance}
 header p{max-width:36ch;color:var(--muted);text-wrap:pretty}
+.icons ul{flex-direction:row;flex-wrap:wrap;gap:8px}
+header .icons{margin-top:4px}
+header .icons ul{justify-content:center}
+.icons a{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--line);border-radius:50%;background:var(--card);color:var(--fg);font-weight:600;text-decoration:none;-webkit-tap-highlight-color:transparent;transition:transform 160ms var(--ease),border-color 150ms ease}
+.icons a:active{transform:scale(.97)}
+.icons a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.glyph{width:22px;height:22px;background:center/contain no-repeat}
 ul{display:flex;flex-direction:column;gap:12px;list-style:none}
 .item{display:flex;align-items:center;justify-content:center;min-height:52px;padding:14px 20px;border:1.5px solid transparent;border-radius:14px;font-weight:500;text-align:center;text-decoration:none;overflow-wrap:anywhere;-webkit-tap-highlight-color:transparent;transition:transform 160ms var(--ease),background-color 150ms ease,border-color 150ms ease}
 [data-style=filled] .item{background:var(--accent);color:var(--on-accent)}
@@ -359,7 +392,7 @@ ul{display:flex;flex-direction:column;gap:12px;list-style:none}
 [data-style=filled] .item:hover{background:color-mix(in oklab,var(--accent) 88%,var(--fg))}
 [data-style=outline] .item:hover{background:color-mix(in oklab,var(--accent) 8%,transparent)}
 [data-style=soft] .item:hover{background:color-mix(in oklab,var(--accent) 22%,var(--card))}
-.folder:hover,.card:hover{border-color:color-mix(in oklab,var(--accent) 45%,var(--line))}
+.folder:hover,.card:hover,.icons a:hover{border-color:color-mix(in oklab,var(--accent) 45%,var(--line))}
 .crumbs a:hover{color:var(--fg)}}
 section.section{display:flex;flex-direction:column;gap:12px}
 .section h2,.section summary{padding:0 4px;color:var(--muted);font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}

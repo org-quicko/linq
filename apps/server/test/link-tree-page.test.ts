@@ -121,6 +121,31 @@ describe("Section layouts and anchors", () => {
     expect(html).not.toContain('id="empty"')
     expect(html).toContain('<h2 id="shop"')
   })
+
+  test("a top-level icons Section is a row of icons in the header, wherever it sits", () => {
+    const html = LinkTreeUtil.renderPage({
+      ...PAGE,
+      items: [
+        blog,
+        { heading: "Shop", collapsible: false, layout: "list" },
+        blog,
+        { heading: "Socials", collapsible: true, layout: "icons" },
+        { label: "X", url: "https://x.com/me", icon: "https://x.com/favicon.ico" },
+        { label: "GitHub", url: "https://github.com/me" },
+      ],
+    })
+    const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"))
+    // Named by the Heading, not shown, and never folded.
+    expect(header).toContain('<nav class="icons" id="socials" aria-label="Socials">')
+    expect(header).not.toContain("<summary")
+    // Each icon is the favicon, else the initial, named by the label.
+    expect(header).toContain(
+      '<a href="https://x.com/me" aria-label="X" title="X"><span class="glyph" style="background-image:url(&quot;https://x.com/favicon.ico&quot;)">',
+    )
+    expect(header).toContain('aria-label="GitHub" title="GitHub">G</a>')
+    // Nothing of it is left below the header.
+    expect(html.slice(html.indexOf("</header>"))).not.toContain("icons")
+  })
 })
 
 describe("Folders", () => {

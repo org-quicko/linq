@@ -20,7 +20,7 @@ These endpoints create, read, and update a tree's page and its items. Everything
 
 Omitting `label` uses the target link's name; a `url` entry's label also names its new link.
 
-A heading's `layout` is `list`, `grid`, `carousel`, or `folder`. A **folder** shows as a card on the page and opens to a view of its own, which can hold more headings: a heading at `depth` *d*+1 nests inside the folder heading at depth *d* just before it. Depth runs from 0 (the top level) to 2. Only a folder holds headings, and a folder's own links come before the folders nested in it. A heading that breaks this returns `400` naming the entry, e.g. `items.3.depth`. `collapsible` folds a section away until a visitor opens it; it does nothing on a folder.
+A heading's `layout` is `list`, `grid`, `carousel`, `folder`, or `icons`. An **icons** section draws its links as a row of round icons, each the link's favicon; at the top level the row sits under the profile picture, wherever the heading is in the list, so it suits social profiles. A **folder** shows as a card on the page and opens to a view of its own, which can hold more headings: a heading at `depth` *d*+1 nests inside the folder heading at depth *d* just before it. Depth runs from 0 (the top level) to 2. Only a folder holds headings, and a folder's own links come before the folders nested in it. A heading that breaks this returns `400` naming the entry, e.g. `items.3.depth`. `collapsible` folds a section away until a visitor opens it; it does nothing on a folder.
 
 Favicons and preview images come from each link's destination. There is nothing to set.
 
