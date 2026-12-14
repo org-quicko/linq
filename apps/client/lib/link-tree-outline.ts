@@ -174,7 +174,6 @@ export type Drop =
 
 /** Applies a drop; unchanged when the entry can't go there. */
 export function applyDrop<T extends OutlineItem>(items: T[], key: string, drop: Drop): T[] {
-  return drop.at === "first" || drop.at === "last"
-    ? moveInto(items, key, drop.key, drop.at)
-    : moveBeside(items, key, drop.key, drop.at)
+  if (drop.at === "before" || drop.at === "after") return moveBeside(items, key, drop.key, drop.at)
+  return moveInto(items, key, drop.key, drop.at)
 }
