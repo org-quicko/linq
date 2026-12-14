@@ -131,9 +131,6 @@ export function LinkFilter({
                       }}
                     >
                       <span className="truncate">{link.name ?? link.slug}</span>
-                      <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                        /{link.slug}
-                      </span>
                     </CommandItem>
                   ))}
                 </CommandGroup>
