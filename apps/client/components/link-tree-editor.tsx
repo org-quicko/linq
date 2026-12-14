@@ -18,6 +18,7 @@ import {
   ArrowLeft,
   Check,
   CornerDownRight,
+  FolderPlus,
   GripVertical,
   Link2,
   List,
@@ -214,6 +215,8 @@ function LinkTreeForm({
 
   const initial = useMemo(() => draftFrom(tree, mode), [tree, mode])
   const [draft, setDraft] = useState<Draft>(initial)
+  // The Group the header's New group button just added, so the list can focus its name.
+  const [newGroup, setNewGroup] = useState<string | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [brokenImage, setBrokenImage] = useState<string | null>(null)
   const imageSrc = draft.image_url.trim() ? withScheme(draft.image_url.trim()) : ""
@@ -325,7 +328,7 @@ function LinkTreeForm({
       <div className="no-scrollbar relative min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto grid w-full max-w-6xl gap-10 px-7 py-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="flex min-w-0 flex-col gap-6">
-            <Section title="Page">
+            <Section>
               <Field label="Title">
                 <Input
                   value={draft.name}
@@ -411,9 +414,39 @@ function LinkTreeForm({
             <Section
               title="Items"
               aside={
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {draft.items.length}/{LINK_TREE_MAX_ITEMS}
-                </span>
+                <div className="-my-1.5 flex items-center gap-2">
+                  {/* Up here, not in an add panel: a Group is a box, not an Item, and Groups don't nest. */}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="cursor-pointer"
+                    disabled={full}
+                    onClick={() => {
+                      const key = crypto.randomUUID()
+                      set(
+                        "items",
+                        placeItems([
+                          ...draft.items,
+                          {
+                            key,
+                            label: "",
+                            target: {
+                              kind: "heading",
+                              collapsible: false,
+                              layout: "list",
+                              depth: 0,
+                            },
+                          },
+                        ]),
+                      )
+                      setNewGroup(key)
+                    }}
+                  >
+                    <FolderPlus />
+                    New group
+                  </Button>
+                </div>
               }
             >
               <ItemsEditor
@@ -422,6 +455,7 @@ function LinkTreeForm({
                 onChange={(items) => set("items", placeItems(items))}
                 domainId={domainId ?? ""}
                 full={full}
+                focus={newGroup}
               />
             </Section>
           </div>
@@ -472,16 +506,19 @@ function Section({
   aside,
   children,
 }: {
-  title: string
+  /** Absent on the first Section: the page header already says what it is. */
+  title?: string
   aside?: ReactNode
   children: ReactNode
 }) {
   return (
     <section className="flex flex-col gap-4 border-t pt-6 first:border-t-0 first:pt-0">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold">{title}</h3>
-        {aside}
-      </div>
+      {title ? (
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold">{title}</h3>
+          {aside}
+        </div>
+      ) : null}
       {children}
     </section>
   )
@@ -638,6 +675,7 @@ function ItemsEditor({
   pageUrl,
   domainId,
   full,
+  focus,
 }: {
   items: ItemDraft[]
   onChange: (items: ItemDraft[]) => void
@@ -646,6 +684,8 @@ function ItemsEditor({
   domainId: string
   /** The tree holds as many Items as it can. */
   full: boolean
+  /** An Item added from outside, such as the header's New group, whose title takes focus. */
+  focus?: string | null
 }) {
   const [armed, setArmed] = useState<string | null>(null)
   const [dragging, setDragging] = useState<string | null>(null)
@@ -661,7 +701,15 @@ function ItemsEditor({
   const titles = useRef(new Map<string, HTMLInputElement>())
 
   useEffect(() => {
-    if (focusKey) titles.current.get(focusKey)?.focus()
+    if (focus) setFocusKey(focus)
+  }, [focus])
+  useEffect(() => {
+    const el = focusKey ? titles.current.get(focusKey) : undefined
+    if (!el) return
+    // It may land far below the header, so bring it to the middle of the view.
+    el.focus({ preventScroll: true })
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    el.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" })
   }, [focusKey])
 
   const outline = buildOutline(items)
@@ -955,9 +1003,6 @@ function ItemsEditor({
 
   return (
     <div className="flex flex-col gap-2">
-      {items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No items yet. Add a link or a group below.</p>
-      ) : null}
       {outline.entries.length ? (
         <ol className="flex flex-col gap-2">{outline.entries.map(entry)}</ol>
       ) : null}
@@ -972,11 +1017,10 @@ function ItemsEditor({
       >
         {openBox === null ? (
           <AddItem
-            title={items.length ? "Add to the top level" : "Add an item"}
+            title={items.length ? "Add to the top level" : "Add a link"}
             domainId={domainId}
             disabled={full}
             onAdd={(next) => add(insertItem(items, null, next), next.key)}
-            onHeading={(next) => add(insertItem(items, null, next), next.key)}
           />
         ) : (
           <Button
@@ -1128,14 +1172,13 @@ function MoveMenu({
 
 /**
  * Adds to one box: pick an existing short link on the tree's Domain, or paste
- * a URL; at the top level, start a Group too.
+ * a URL.
  */
 function AddItem({
   title,
   domainId,
   disabled,
   onAdd,
-  onHeading,
   onClose,
 }: {
   /** Names the box the Items go into. */
@@ -1143,8 +1186,6 @@ function AddItem({
   domainId: string
   disabled: boolean
   onAdd: (item: ItemDraft) => void
-  /** Adds a Group; absent inside one, since Groups don't nest. */
-  onHeading?: (item: ItemDraft & { target: { kind: "heading" } }) => void
   /** Closes the panel; absent on the top level's, which stays open. */
   onClose?: () => void
 }) {
@@ -1175,29 +1216,9 @@ function AddItem({
     <div className="flex flex-col gap-2.5 rounded-lg border bg-background p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="truncate text-xs font-medium text-muted-foreground">{title}</span>
-        <div className="-my-1 flex shrink-0 items-center gap-1">
-          {onHeading ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="cursor-pointer"
-              onClick={() =>
-                onHeading({
-                  key: crypto.randomUUID(),
-                  label: "",
-                  target: { kind: "heading", collapsible: false, layout: "list", depth: 0 },
-                })
-              }
-            >
-              <Plus />
-              Group
-            </Button>
-          ) : null}
-          {onClose ? (
-            <IconButton icon={X} label="Close" className="size-7" onClick={onClose} />
-          ) : null}
-        </div>
+        {onClose ? (
+          <IconButton icon={X} label="Close" className="-my-1 size-7" onClick={onClose} />
+        ) : null}
       </div>
       <LinkFilter
         value=""
