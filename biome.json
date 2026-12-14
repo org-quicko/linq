@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.13/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
     "includes": [
@@ -15,6 +15,8 @@
   "css": {
     "parser": { "tailwindDirectives": true }
   },
+  "markdown": { "formatter": { "enabled": false } },
+  "yaml": { "formatter": { "enabled": false } },
   "formatter": {
     "enabled": true,
     "indentStyle": "space",
@@ -32,5 +34,11 @@
       "style": { "noNonNullAssertion": "off", "useImportType": "error" },
       "suspicious": { "noExplicitAny": "warn" }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["**/*.svg"],
+      "linter": { "rules": { "a11y": { "noSvgWithoutTitle": "off" } } }
+    }
+  ]
 }

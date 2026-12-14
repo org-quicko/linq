@@ -37,7 +37,7 @@ describe("POST /api/v1/links", () => {
     expect(link.short_url).toBe(`https://links.test/${link.slug}`)
     expect(link).toMatchObject({
       status: "active",
-      forward_query: true,
+      forward_query_params: true,
       preset_params: {},
       human_visits: 0,
       bot_visits: 0,
@@ -526,6 +526,85 @@ describe("GET /api/v1/tags", () => {
   })
 })
 
+describe("refreshing a link's preview", () => {
+  let hr: Harness
+  let author: { keyId: string; key: string }
+  let viewer: { keyId: string; key: string }
+  let domain: string
+  // What the next fetch finds; each test sets it.
+  let found = { icon_url: null as string | null, thumbnail_url: null as string | null }
+  let fetches = 0
+
+  beforeAll(async () => {
+    hr = await createHarness({
+      metadata: {
+        fetch: async () => {
+          fetches++
+          return { name: "Fetched", description: "Fetched", ...found }
+        },
+      },
+    })
+    author = await hr.actor("editor")
+    viewer = await hr.actor("viewer")
+    domain = await hr.createDomain("refresh.test")
+  })
+
+  test("fetches a fresh icon and image, leaving the name and description alone", async () => {
+    found = { icon_url: null, thumbnail_url: null }
+    const link = await hr.createLink(author.key, domain, {
+      destination: "https://example.com/page",
+      name: "Mine",
+      description: "My words",
+    })
+    expect(link.thumbnail_url).toBeNull()
+
+    found = { icon_url: "https://cdn.example/new.ico", thumbnail_url: "https://cdn.example/og.png" }
+    const res = await hr.request(`/api/v1/links/${link.id}/refresh-preview`, {
+      key: author.key,
+      method: "POST",
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({
+      name: "Mine",
+      description: "My words",
+      icon_url: "https://cdn.example/new.ico",
+      thumbnail_url: "https://cdn.example/og.png",
+    })
+  })
+
+  test("a fetch that finds nothing keeps the pictures it had", async () => {
+    found = { icon_url: "https://cdn.example/a.ico", thumbnail_url: "https://cdn.example/a.png" }
+    const link = await hr.createLink(author.key, domain, { destination: "https://example.com/a" })
+    found = { icon_url: null, thumbnail_url: null }
+    const res = await hr.request(`/api/v1/links/${link.id}/refresh-preview`, {
+      key: author.key,
+      method: "POST",
+    })
+    expect(await res.json()).toMatchObject({
+      icon_url: "https://cdn.example/a.ico",
+      thumbnail_url: "https://cdn.example/a.png",
+    })
+  })
+
+  test("needs update on Link, and a link tree has nothing to fetch", async () => {
+    const link = await hr.createLink(author.key, domain, { destination: "https://example.com/b" })
+    const before = fetches
+    const denied = await hr.request(`/api/v1/links/${link.id}/refresh-preview`, {
+      key: viewer.key,
+      method: "POST",
+    })
+    expect(denied.status).toBe(403)
+    expect(fetches).toBe(before)
+
+    const tree = await hr.post("/api/v1/link-trees", author.key, { domain_id: domain, name: "T" })
+    const res = await hr.request(`/api/v1/links/${(await tree.json()).id}/refresh-preview`, {
+      key: author.key,
+      method: "POST",
+    })
+    expect(res.status).toBe(409)
+  })
+})
+
 describe("link preview metadata", () => {
   let hMeta: Harness
   let metaAuthor: { keyId: string; key: string }
@@ -534,11 +613,12 @@ describe("link preview metadata", () => {
   const fakeMetadata: MetadataFetcher = {
     fetch: async (destination) =>
       destination.includes("blocked")
-        ? { name: null, description: null, icon_url: null }
+        ? { name: null, description: null, icon_url: null, thumbnail_url: null }
         : {
             name: "Fetched title",
             description: "Fetched description",
             icon_url: "https://cdn.example/icon.png",
+            thumbnail_url: "https://cdn.example/og.png",
           },
   }
 
@@ -555,6 +635,19 @@ describe("link preview metadata", () => {
     expect(link.name).toBe("Fetched title")
     expect(link.description).toBe("Fetched description")
     expect(link.icon_url).toBe("https://cdn.example/icon.png")
+    expect(link.thumbnail_url).toBe("https://cdn.example/og.png")
+  })
+
+  test("a new destination's fetch replaces the thumbnail, even with none", async () => {
+    const link = await hMeta.createLink(metaAuthor.key, metaDomain, {
+      destination: "https://example.com/with-image",
+    })
+    expect(link.thumbnail_url).toBe("https://cdn.example/og.png")
+    const res = await hMeta.patch(`/api/v1/links/${link.id}`, metaAuthor.key, {
+      destination: "https://blocked.example/",
+    })
+    // The old page's picture would misrepresent the new destination.
+    expect((await res.json()).thumbnail_url).toBeNull()
   })
 
   test("create, name supplied, description omitted keeps name and fills description and icon_url", async () => {
@@ -626,7 +719,7 @@ describe("link preview metadata", () => {
     expect((await res.json()).name).toBe("blocked.example")
   })
 
-  test("patch changing destination where fetch finds nothing keeps old name, description, icon_url", async () => {
+  test("patch changing destination where fetch finds nothing keeps old name and description, but drops the old icon", async () => {
     const link = await hMeta.createLink(metaAuthor.key, metaDomain, {
       destination: "https://example.com/initial",
     })
@@ -641,7 +734,8 @@ describe("link preview metadata", () => {
     const updated = await res.json()
     expect(updated.name).toBe("Fetched title")
     expect(updated.description).toBe("Fetched description")
-    expect(updated.icon_url).toBe("https://cdn.example/icon.png")
+    // The old site's favicon would misrepresent the new destination.
+    expect(updated.icon_url).toBeNull()
   })
 
   test("patch that does not touch destination never invokes the fetcher", async () => {
@@ -655,6 +749,7 @@ describe("link preview metadata", () => {
           name: "Initial title",
           description: "Initial description",
           icon_url: "https://cdn.example/icon.png",
+          thumbnail_url: null,
         }
       },
     }
@@ -682,10 +777,38 @@ describe("SSRF guard", () => {
   test("HtmlLinkMetadataAdapter blocks loopback and cloud metadata", async () => {
     const fetcher = new HtmlLinkMetadataAdapter()
     const meta1 = await fetcher.fetch("http://169.254.169.254/")
-    expect(meta1).toEqual({ name: null, description: null, icon_url: null })
+    expect(meta1).toEqual({ name: null, description: null, icon_url: null, thumbnail_url: null })
 
     const meta2 = await fetcher.fetch("http://127.0.0.1:1/")
-    expect(meta2).toEqual({ name: null, description: null, icon_url: null })
+    expect(meta2).toEqual({ name: null, description: null, icon_url: null, thumbnail_url: null })
+  })
+})
+
+describe("HtmlLinkMetadataAdapter parsing", () => {
+  const parse = (html: string) =>
+    HtmlLinkMetadataAdapter["parseMetadata"](html, "https://site.example/a/page")
+
+  test("takes og:image as the thumbnail, resolved against the page", () => {
+    const meta = parse(
+      `<head><meta property="og:image" content="/og.png"><meta name="twitter:image" content="https://x.example/t.png"></head>`,
+    )
+    expect(meta.thumbnail_url).toBe("https://site.example/og.png")
+  })
+
+  test("falls back to twitter:image, and to none rather than a guessed path", () => {
+    expect(
+      parse(`<meta name="twitter:image" content="https://x.example/t.png">`).thumbnail_url,
+    ).toBe("https://x.example/t.png")
+    expect(parse(`<title>Plain</title>`).thumbnail_url).toBeNull()
+  })
+
+  test("drops a thumbnail that isn't http(s)", () => {
+    expect(
+      parse(`<meta property="og:image" content="javascript:alert(1)">`).thumbnail_url,
+    ).toBeNull()
+    expect(
+      parse(`<meta property="og:image" content="data:image/png;base64,AAAA">`).thumbnail_url,
+    ).toBeNull()
   })
 })
 

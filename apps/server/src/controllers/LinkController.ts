@@ -44,14 +44,14 @@ export class LinkController {
    * GET /links/count
    * Counts links, for the client's sidebar badges.
    *
-   * @param c - Hono request context; accepts an optional `status` query param.
+   * @param c - Hono request context; accepts optional `status` and `type` query params.
    * @returns JSON `{ total }`.
    * @throws {HttpError} 400 if the query does not validate.
    */
   @Log("linkController.count")
   count = async (c: Context) => {
-    const { status } = await RequestUtil.parse(c, "query", linkCountQuerySchema)
-    return c.json({ total: await this.linkService.count(status) })
+    const { status, type } = await RequestUtil.parse(c, "query", linkCountQuerySchema)
+    return c.json({ total: await this.linkService.count(status, type) })
   }
 
   /**
@@ -105,6 +105,22 @@ export class LinkController {
     const existing = await this.linkService.load(id)
     authorize(c.var.principal, patch.status !== undefined ? "archive" : "update", "Link")
     return c.json(await this.linkService.update(existing, patch))
+  }
+
+  /**
+   * POST /links/:id/refresh-preview
+   * Fetches the destination again for a fresh icon and preview image.
+   *
+   * @param c - Hono request context; expects an `id` route param.
+   * @returns JSON response with the link.
+   * @throws {HttpError} 400 if the id is not a UUID; 403 without update on
+   *   Link; 404 if the link does not exist; 409 for a Link Tree.
+   */
+  refreshPreview = async (c: Context) => {
+    const { id } = await RequestUtil.parse(c, "param", idParamSchema)
+    const existing = await this.linkService.load(id)
+    authorize(c.var.principal, "update", "Link")
+    return c.json(await this.linkService.refreshPreview(existing))
   }
 
   /**

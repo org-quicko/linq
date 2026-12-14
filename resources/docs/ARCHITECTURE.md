@@ -1,6 +1,6 @@
 # Architecture
 
-How linq's pieces fit together today. For terms, see `CONTEXT.md`; for why a
+How linq's pieces fit together today. For terms, see `GLOSSARY.md`; for why a
 decision was made, see `resources/docs/adr/`.
 
 ## Shape
@@ -218,7 +218,7 @@ resolve link (slug, rules bundled in)  ──unknown / archived / expired──�
 rule matching (RuleService.ts, first hold wins)  ──►  destination  ◄────────────┘
   │
   ▼
-forward_query?  ──yes──►  merge caller's query, link's preset params win on collision
+forward_query_params?  ──yes──►  merge caller's query, link's preset params win on collision
   │
   ▼
 crawler user agent?  ──yes──►  OG preview HTML (link's own title, never fetched from the destination)

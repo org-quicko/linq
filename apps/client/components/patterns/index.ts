@@ -11,6 +11,15 @@ export { IconButton } from "./icon-button"
 export { LinkFilter } from "./link-filter"
 export { PageHeader } from "./page-header"
 export { RowCard, RowCardSkeleton, RowCardTile } from "./row-card"
+export {
+  BulkArchiveBar,
+  forEachId,
+  plural,
+  type Selection,
+  SelectionBar,
+  SelectTile,
+  useSelection,
+} from "./selection"
 export { SettingsNav } from "./settings-nav"
 export { ShortLink, shortLinkText } from "./short-link"
 export { StatCard } from "./stat-card"

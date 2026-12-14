@@ -30,7 +30,7 @@ export class LinkTools {
       name: "list_links",
       title: "List links",
       description:
-        "Page through short links, newest first by default. Each link carries its short_url, destination, tags, status and visit counts. Filter by search text (name, slug or destination), tags, domains, status and expiry; keep limit small and use offset to continue.",
+        "Page through short links, newest first by default. Each link carries its short_url, destination, tags, status and visit counts. Filter by search text (name, slug or destination), tags, domains, status, expiry and type (redirect links by default; tree for link trees); keep limit small and use offset to continue.",
       input: z.strictObject({
         search: z
           .string()
@@ -49,6 +49,10 @@ export class LinkTools {
         sort: query.sort.unwrap().optional().describe("Default created_at."),
         order: query.order.unwrap().optional().describe("Default desc."),
         expiry: query.expiry.unwrap().optional().describe("Default any."),
+        type: query.type
+          .unwrap()
+          .optional()
+          .describe("redirect (default), tree for link trees, or all."),
         limit: McpToolSchema.limit,
         offset: McpToolSchema.offset,
       }),
@@ -65,6 +69,7 @@ export class LinkTools {
           sort: args.sort,
           order: args.order,
           expiry: args.expiry,
+          type: args.type,
           limit: args.limit,
           offset: args.offset,
         },
@@ -76,7 +81,8 @@ export class LinkTools {
     return McpToolSchema.define({
       name: "get_link",
       title: "Get link",
-      description: "One link by id, with its rules, tags and visit counts.",
+      description:
+        "One link by id, with its rules, tags and visit counts. For a link tree's page and items use get_link_tree.",
       input: z.strictObject({ id: McpToolSchema.id }),
       annotations: { readOnlyHint: true, openWorldHint: false },
       requires: { action: "read", subject: "Link" },
@@ -122,7 +128,7 @@ export class LinkTools {
       name: "archive_link",
       title: "Archive link",
       description:
-        "Archive a link: its short URL stops redirecting, but the link, its slug and its visits are kept. Reversible with restore_link.",
+        "Archive a link or a link tree: its short URL stops working, but the link, its slug and its visits are kept. Reversible with restore_link. A link that an active link tree lists can't be archived; the refusal names the trees, so take it off them first.",
       input: z.strictObject({ id: McpToolSchema.id }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       requires: { action: "archive", subject: "Link" },

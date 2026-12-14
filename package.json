@@ -2,6 +2,7 @@
   "name": "linq",
   "private": true,
   "type": "module",
+  "packageManager": "bun@1.4.5",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -21,8 +22,8 @@
     "key:create": "bun --env-file=.env --filter @linq/server key:create"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.3.14",
-    "@types/bun": "^1.4.2",
+    "@biomejs/biome": "^2.6.11",
+    "@types/bun": "^1.4.5",
     "typescript": "^5.9.3"
   }
 }

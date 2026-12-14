@@ -56,6 +56,10 @@ List links, paginated and filterable. Every role may call this endpoint.
   Filter by expiry state relative to now: `any`, `live` (never-expiring or future expiry), or `expired`.
 </ParamField>
 
+<ParamField query="type" type="string" default="redirect">
+  `redirect`, `tree` for [link trees](/api-reference/link-trees), or `all`.
+</ParamField>
+
 ### Response — 200
 
 <ResponseField name="data" type="Link[]">
@@ -118,12 +122,12 @@ Create a new short link. Omit `slug` to have one generated automatically. A cust
   Up to 20 tag strings (each up to 50 chars). Used for filtering; tags are derived from active links — there is no separate tag table.
 </ParamField>
 
-<ParamField body="forward_query" type="boolean" default="true">
+<ParamField body="forward_query_params" type="boolean" default="true">
   When `true`, the incoming query string is merged onto the destination URL. Also gates `preset_params`: when `false`, neither forwarded query nor preset params are applied.
 </ParamField>
 
 <ParamField body="preset_params" type="object" default="{}">
-  Key-value pairs (up to 20 entries; keys max 64 chars, values max 512 chars) set on the destination at redirect time. They override both the destination's own query and any forwarded query on collision. Applied only when `forward_query` is `true`.
+  Key-value pairs (up to 20 entries; keys max 64 chars, values max 512 chars) set on the destination at redirect time. They override both the destination's own query and any forwarded query on collision. Applied only when `forward_query_params` is `true`.
 </ParamField>
 
 <ParamField body="expires_at" type="string | null">
@@ -152,7 +156,7 @@ curl -X POST https://links.example.com/api/v1/links \
     "slug": "launch25",
     "name": "Product Launch 2025",
     "tags": ["launch", "marketing"],
-    "forward_query": true
+    "forward_query_params": true
   }'
 ```
 
@@ -168,6 +172,10 @@ Return only the total count of links matching a `status` filter, without fetchin
 
 <ParamField query="status" type="string" default="active">
   One of `active`, `archived`, or `all`.
+</ParamField>
+
+<ParamField query="type" type="string" default="redirect">
+  `redirect`, `tree` for [link trees](/api-reference/link-trees), or `all`.
 </ParamField>
 
 ### Response — 200
@@ -224,7 +232,7 @@ Update one or more mutable fields on a link. The request body is strict: `slug` 
 All fields are optional. Send only the fields you want to change.
 
 <ParamField body="destination" type="string">
-  New destination URL. Triggers a fresh metadata fetch for `name`, `description`, and `icon_url` if the caller does not also supply them.
+  New destination URL. Triggers a fresh metadata fetch for `name` and `description` if the caller does not also supply them, and replaces `icon_url` and `thumbnail_url` with the new page's favicon and preview image (or `null`).
 </ParamField>
 
 <ParamField body="name" type="string | null">
@@ -239,7 +247,7 @@ All fields are optional. Send only the fields you want to change.
   Replaces the full tag list (up to 20 entries).
 </ParamField>
 
-<ParamField body="forward_query" type="boolean">
+<ParamField body="forward_query_params" type="boolean">
   Toggle query forwarding and preset-params application.
 </ParamField>
 
@@ -284,6 +292,8 @@ curl -X PATCH https://links.example.com/api/v1/links/018f1e2a-0001-7000-8000-000
 
 Archive a link (soft delete). The link stops redirecting — its slug becomes an orphan — but its row, visit history, and slug reservation are preserved. Reversible via `PATCH { "status": "active" }`.
 
+A link that an active [link tree](/api-reference/link-trees) lists can't be archived: the request returns `409 Conflict` naming the trees. Take it off those trees first, or archive the trees. The same applies to `PATCH { "status": "archived" }`.
+
 **Minimum role:** `admin`
 
 ### Path parameters
@@ -298,6 +308,31 @@ Returns the updated [Link object](#link-object) with `status: "archived"`.
 
 ```bash
 curl -X DELETE https://links.example.com/api/v1/links/018f1e2a-0001-7000-8000-000000000042 \
+  -H "Authorization: Bearer linq_xxxx"
+```
+
+---
+
+## POST /api/v1/links/{id}/refresh-preview
+
+Fetch the destination again for a fresh `icon_url` and `thumbnail_url`: the pictures [link trees](/api-reference/link-trees) show on a link's tile. Use it when a link has no preview image because it was created before thumbnails existed, or while metadata fetching was off. `name` and `description` are left alone.
+
+A picture the fetch comes back without keeps its old value, so a blocked fetch, or a server with `LINQ_FETCH_LINK_METADATA=false`, changes nothing. A link tree has no destination, so it returns `409 Conflict`.
+
+**Minimum role:** `editor`
+
+### Path parameters
+
+<ParamField path="id" type="string" required>
+  UUID of the link.
+</ParamField>
+
+### Response — 200
+
+Returns the [Link object](#link-object), with whatever the fetch found.
+
+```bash
+curl -X POST https://links.example.com/api/v1/links/018f1e2a-0001-7000-8000-000000000042/refresh-preview \
   -H "Authorization: Bearer linq_xxxx"
 ```
 
@@ -389,21 +424,29 @@ The full Link response shape returned by all link endpoints.
   Optional description (max 500 chars).
 </ResponseField>
 
+<ResponseField name="type" type="string">
+  `redirect`, or `tree` for a [link tree](/api-reference/link-trees), whose short URL serves a page instead of redirecting.
+</ResponseField>
+
 <ResponseField name="icon_url" type="string | null">
-  Favicon or OG image URL fetched from the destination page.
+  The destination page's favicon, fetched when the link is created or its destination changes.
+</ResponseField>
+
+<ResponseField name="thumbnail_url" type="string | null">
+  The destination page's preview image (`og:image` or `twitter:image`), fetched at the same time. Link trees show it on the link's card.
 </ResponseField>
 
 <ResponseField name="tags" type="string[]">
   Up to 20 tag strings.
 </ResponseField>
 
-<ResponseField name="forward_query" type="boolean">
+<ResponseField name="forward_query_params" type="boolean">
   Whether the incoming query string is merged onto the destination. Also gates `preset_params`.
 </ResponseField>
 
 <ResponseField name="preset_params" type="object">
   <Expandable title="preset_params">
-    Key-value map of query parameters set on the destination at redirect time. Up to 20 entries. Keys: max 64 chars. Values: max 512 chars. Applied only when `forward_query` is `true`; they override both the destination's own query and any forwarded query on collision.
+    Key-value map of query parameters set on the destination at redirect time. Up to 20 entries. Keys: max 64 chars. Values: max 512 chars. Applied only when `forward_query_params` is `true`; they override both the destination's own query and any forwarded query on collision.
   </Expandable>
 </ResponseField>
 

@@ -150,7 +150,7 @@ ports 80/443, and cannot be validated by a localhost-only test.
 | `dockerfiles/Dockerfile.server` | API and redirects only, no Client UI |
 | `dockerfiles/Dockerfile.client` | Client UI only, as a standalone static export |
 
-All run on `oven/bun:1.4` and build from the **repo root**, not this
+All run on `oven/bun:1.4.5` and build from the **repo root**, not this
 directory — the Client UI imports `@linq/shared` as TypeScript over a
 workspace link and its tsconfig reaches the repo root, so `bun install` needs
 the whole workspace present even when only one app is being built:

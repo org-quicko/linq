@@ -37,6 +37,7 @@ export function linkRoutes(linkService: LinkService) {
     .delete("/purge", linkController.purgeArchived)
     .get("/:id", linkController.get)
     .patch("/:id", linkController.update)
+    .post("/:id/refresh-preview", linkController.refreshPreview)
     .delete("/:id", linkController.archive)
     .delete("/:id/purge", linkController.purge)
     .get("/:id/rules", linkController.listRules)
