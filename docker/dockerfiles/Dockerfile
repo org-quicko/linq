@@ -15,7 +15,7 @@ ARG LINQ_CLIENT_BASE_PATH=/
 #
 # Stage 1 builds the Client UI into a static export. Nothing from here ships
 # except apps/client/out.
-FROM oven/bun:1.4 AS build
+FROM oven/bun:1.4.5 AS build
 ARG LINQ_CLIENT_BASE_PATH
 WORKDIR /app
 
@@ -33,7 +33,7 @@ RUN bun --filter '@linq/client' build
 
 # Stage 2 is the runtime: Bun executes the server sources directly, so there is
 # no server bundle step. Postgres is always external; see docker/examples/docker-compose/.
-FROM oven/bun:1.4 AS runtime
+FROM oven/bun:1.4.5 AS runtime
 ARG LINQ_CLIENT_BASE_PATH
 WORKDIR /app
 

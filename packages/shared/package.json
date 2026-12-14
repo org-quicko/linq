@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@casl/ability": "^6.7.3",
-    "zod": "^4.1.13"
+    "@casl/ability": "^6.8.4",
+    "zod": "^4.6.7"
   }
 }
