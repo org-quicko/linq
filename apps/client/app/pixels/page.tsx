@@ -243,8 +243,8 @@ function PixelRow({
           {expired ? <Tag>Expired</Tag> : null}
         </div>
         <span className="flex items-center gap-1 truncate text-xs text-muted-foreground tabular-nums">
-          {pixel.human_visits.toLocaleString()} human · {pixel.bot_visits.toLocaleString()} bot
-          Visits
+          {(pixel.human_visits + pixel.bot_visits).toLocaleString()}{" "}
+          {pixel.human_visits + pixel.bot_visits === 1 ? "Visit" : "Visits"}
           <span aria-hidden>·</span>
           <When iso={pixel.created_at} relative />
         </span>
