@@ -28,7 +28,7 @@ Favicons and preview images come from each link's destination. There is nothing 
 
 Create a link tree, its page, and any links its `url` entries make, in one transaction.
 
-**Minimum role:** `editor` (`create Link`)
+**Minimum role:** `editor` (`create LinkTree`)
 
 ### Request body
 
@@ -108,7 +108,7 @@ The created [link tree](#link-tree-object).
 
 Read a link tree with its page and items.
 
-**Minimum role:** `viewer`
+**Required claim:** `read LinkTree`
 
 <ParamField path="id" type="string" required>
   UUID of the link tree.
@@ -122,7 +122,7 @@ The [link tree](#link-tree-object). `404` if no link tree has this id.
 
 Change some of a tree's fields; anything omitted is left as it is. `slug` and `domain_id` can't change. To archive or restore a tree, use [`PATCH /api/v1/links/{id}`](/api-reference/links) with `status`.
 
-**Minimum role:** `editor` (`update Link`). Sending a `url` entry also needs `create Link`, since it makes a new link.
+**Minimum role:** `editor` (`update LinkTree`). Sending a `url` entry also needs `create Link`, since it makes a new link. Selecting an existing target requires `read Link`.
 
 The body takes the same fields as `POST` apart from `domain_id` and `slug`; `description` and `image_url` accept `null` to clear them.
 

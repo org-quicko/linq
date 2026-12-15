@@ -9,7 +9,7 @@ import { LinkTreeEditor } from "@/components/link-tree-editor"
 /** Create a Link Tree; `?from=<id>` starts from a copy of that one (Duplicate). */
 export default function NewLinkTreePage() {
   return (
-    <AppShell requires={PermissionUtil.can.createLink}>
+    <AppShell requires={PermissionUtil.can.createLinkTree}>
       {() => (
         <Suspense>
           <NewLinkTree />

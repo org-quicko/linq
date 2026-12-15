@@ -14,9 +14,9 @@ export type Link = {
   domain_host: string
   slug: string
   short_url: string
-  /** `redirect` sends people to `destination`; `tree` serves a Link Tree page. */
+  /** `redirect` sends people to `destination`; `tree` serves a Link Tree page; `pixel` serves an image. */
   type: LinkType
-  /** Null exactly when `type` is `tree`. */
+  /** Null for a Link Tree or Pixel. */
   destination: string | null
   name: string | null
   description: string | null

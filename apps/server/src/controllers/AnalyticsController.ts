@@ -2,10 +2,12 @@ import {
   analyticsBreakdownQuerySchema,
   analyticsSummaryQuerySchema,
   analyticsTimeseriesQuerySchema,
+  PermissionUtil,
 } from "@linq/shared"
 import type { Context } from "hono"
 import { Log } from "../libs/index.ts"
-import type { AnalyticsService } from "../services/index.ts"
+import { authorize } from "../middleware/index.ts"
+import type { AnalyticsService, LinkService } from "../services/index.ts"
 import { RequestUtil } from "../utils/index.ts"
 
 /** HTTP layer for `/analytics`: counts over the rollup or the raw log. */
@@ -13,7 +15,10 @@ export class AnalyticsController {
   /**
    * @param analyticsService - Rollup and raw-log reads.
    */
-  constructor(private readonly analyticsService: AnalyticsService) {}
+  constructor(
+    private readonly analyticsService: AnalyticsService,
+    private readonly links: LinkService,
+  ) {}
 
   /**
    * GET /analytics/summary
@@ -26,7 +31,14 @@ export class AnalyticsController {
   @Log("analyticsController.summary")
   summary = async (c: Context) => {
     const q = await RequestUtil.parse(c, "query", analyticsSummaryQuerySchema)
-    return c.json(await this.analyticsService.summary(q))
+    authorize(c.var.principal, "read", "Analytics")
+    for (const id of q.link_id) {
+      const link = await this.links.load(id)
+      authorize(c.var.principal, "read", PermissionUtil.subjectForType(link.type))
+    }
+    return c.json(
+      await this.analyticsService.summary(q, PermissionUtil.resourceTypes(c.var.principal)),
+    )
   }
 
   /**
@@ -40,7 +52,14 @@ export class AnalyticsController {
   @Log("analyticsController.timeseries")
   timeseries = async (c: Context) => {
     const q = await RequestUtil.parse(c, "query", analyticsTimeseriesQuerySchema)
-    return c.json(await this.analyticsService.timeseries(q))
+    authorize(c.var.principal, "read", "Analytics")
+    for (const id of q.link_id) {
+      const link = await this.links.load(id)
+      authorize(c.var.principal, "read", PermissionUtil.subjectForType(link.type))
+    }
+    return c.json(
+      await this.analyticsService.timeseries(q, PermissionUtil.resourceTypes(c.var.principal)),
+    )
   }
 
   /**
@@ -54,6 +73,13 @@ export class AnalyticsController {
   @Log("analyticsController.breakdown")
   breakdown = async (c: Context) => {
     const q = await RequestUtil.parse(c, "query", analyticsBreakdownQuerySchema)
-    return c.json(await this.analyticsService.breakdown(q))
+    authorize(c.var.principal, "read", "Analytics")
+    for (const id of q.link_id) {
+      const link = await this.links.load(id)
+      authorize(c.var.principal, "read", PermissionUtil.subjectForType(link.type))
+    }
+    return c.json(
+      await this.analyticsService.breakdown(q, PermissionUtil.resourceTypes(c.var.principal)),
+    )
   }
 }

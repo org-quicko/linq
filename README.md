@@ -10,6 +10,8 @@ A self-hosted platform for short links.
 ## Features
 
 - **URL Shortener**: branded short links on your own domains.
+- **Tracking Pixels**: embeddable transparent images for HTML emails and external pages, counted through Visit analytics.
+- **Tracking Pixels**: embeddable transparent images for HTML emails and external pages, counted through Visit analytics.
 - **Dynamic Links**: rules that send each visitor to the right destination.
 - **Custom domains with automatic HTTPS** through optional Caddy sync.
 - **REST API** with scoped API keys (spec in `resources/openapi/`).

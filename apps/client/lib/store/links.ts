@@ -12,7 +12,7 @@ import { apiSlice } from "./api"
 
 type LinkFilters = {
   /** The server lists redirect Links unless told otherwise. */
-  type?: "redirect" | "tree" | "all"
+  type?: "redirect" | "tree" | "pixel" | "all"
   domain_id?: string
   status?: "active" | "archived" | "all"
   sort?: "created_at" | "updated_at" | "visits"
@@ -46,7 +46,7 @@ export const linksApi = apiSlice.injectEndpoints({
      *  on the same create/archive/purge mutations without a tag of its own. */
     countLinks: build.query<
       LinkCount,
-      { status?: "active" | "archived" | "all"; type?: "redirect" | "tree" | "all" }
+      { status?: "active" | "archived" | "all"; type?: "redirect" | "tree" | "pixel" | "all" }
     >({
       query: (filters) => ({ path: `/v1/links/count${qs(filters)}` }),
       providesTags: [{ type: "Link", id: "LIST" }],

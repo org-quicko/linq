@@ -157,3 +157,12 @@ Imports flow one way: `schemas` read `constants`; `types` read both (type-only);
 `linq-db-migration` (add and verify a Kysely migration), `linq-adr` (write a
 new ADR), `linq-backend` (add or change an `apps/server` API resource),
 `linq-frontend` (add or change an `apps/client` UI feature).
+
+## Tracking Pixels
+
+- `packages/shared/src/{constants/LinkConstant,schemas/PixelSchema,types/PixelType}.ts`: pixel type and create contract; PermissionUtil maps stored type to its own subject.
+- `apps/server/src/{routes/PixelRoute,controllers/PixelController,services/PixelService}.ts`: creation; shared Link routes manage metadata/lifecycle. RedirectController serves the GIF through the normal VisitPipeline.
+- Migrations `0019_tracking_pixels` and `0020_resource_claims`: enum addition and existing-key tree claim preservation.
+- `apps/client/app/pixels/page.tsx`, `components/pixel-form-dialog.tsx`, `lib/store/pixels.ts`: management and embed code. `components/claim-editor.tsx`: independent custom grants in Settings.
+- `apps/server/test/pixels.test.ts`: image behavior, resource isolation and lifecycle; `apps/client/test/pixels.test.ts`: escaped image markup.
+- `resources/docs/adr/0025-pixels-share-links-but-resource-claims-are-independent.md`: model, access boundary and migration trade-off.

@@ -6,8 +6,7 @@ import type { LinkTreeService } from "../services/index.ts"
 import { RequestUtil } from "../utils/index.ts"
 
 /**
- * HTTP layer for Link Trees. A Link Tree is a Link, so it asks the same
- * permission questions a Link does; listing, archiving, restoring and purging
+ * HTTP layer for Link Trees. A Link Tree uses its own LinkTree claims; listing, archiving, restoring and purging
  * one go through `/links`.
  */
 export class LinkTreeController {
@@ -31,7 +30,9 @@ export class LinkTreeController {
   @Log("linkTreeController.create")
   create = async (c: Context) => {
     const body = await RequestUtil.parse(c, "json", linkTreeCreateSchema)
-    authorize(c.var.principal, "create", "Link")
+    authorize(c.var.principal, "create", "LinkTree")
+    if (body.items.some((item) => "url" in item)) authorize(c.var.principal, "create", "Link")
+    if (body.items.some((item) => "link_id" in item)) authorize(c.var.principal, "read", "Link")
     return c.json(await this.linkTreeService.create(body), 201)
   }
 
@@ -47,6 +48,7 @@ export class LinkTreeController {
   @Log("linkTreeController.get")
   get = async (c: Context) => {
     const { id } = await RequestUtil.parse(c, "param", idParamSchema)
+    authorize(c.var.principal, "read", "LinkTree")
     return c.json(await this.linkTreeService.get(id))
   }
 
@@ -65,8 +67,9 @@ export class LinkTreeController {
     const { id } = await RequestUtil.parse(c, "param", idParamSchema)
     const patch = await RequestUtil.parse(c, "json", linkTreePatchSchema)
     const existing = await this.linkTreeService.load(id)
-    authorize(c.var.principal, "update", "Link")
+    authorize(c.var.principal, "update", "LinkTree")
     if (patch.items?.some((item) => "url" in item)) authorize(c.var.principal, "create", "Link")
+    if (patch.items?.some((item) => "link_id" in item)) authorize(c.var.principal, "read", "Link")
     return c.json(await this.linkTreeService.update(existing, patch))
   }
 }

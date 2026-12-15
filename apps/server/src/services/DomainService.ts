@@ -1,4 +1,12 @@
-import type { Cache, Caddy, Domain, DomainCreateInput, DomainPatch } from "@linq/shared"
+import {
+  type Cache,
+  type Caddy,
+  type Domain,
+  type DomainCreateInput,
+  type DomainPatch,
+  LINK_TYPES,
+  type LinkType,
+} from "@linq/shared"
 import { sql } from "kysely"
 import type { Config } from "../config.ts"
 import {
@@ -7,7 +15,7 @@ import {
 } from "../converters/index.ts"
 import type { Db } from "../db/index.ts"
 import { HttpError, Log } from "../libs/index.ts"
-import { CacheKeyUtil, UrlUtil } from "../utils/index.ts"
+import { CacheKeyUtil, FilterUtil, UrlUtil } from "../utils/index.ts"
 
 /**
  * Domains: listing, the archive lock, purge, and keeping Caddy's routes in
@@ -45,8 +53,11 @@ export class DomainService {
     in: (id: string) => ({ domain_id: id }),
     out: (domain: Domain) => ({ host: domain.host, status: domain.status }),
   })
-  async get(id: string): Promise<Domain> {
-    const row = await this.domainQuery().where("domains.id", "=", id).limit(1).executeTakeFirst()
+  async get(id: string, types: readonly LinkType[] = LINK_TYPES): Promise<Domain> {
+    const row = await this.domainQuery(types)
+      .where("domains.id", "=", id)
+      .limit(1)
+      .executeTakeFirst()
     if (!row) throw HttpError.notFound("domain")
     return this.domainJoinedRowToDomainConverter.convertFrom(row)
   }
@@ -57,8 +68,11 @@ export class DomainService {
    * @param page - The page to read.
    * @returns The page, and the total.
    */
-  async list({ limit, offset }: { limit: number; offset: number }) {
-    const rows = await this.domainQuery()
+  async list(
+    { limit, offset }: { limit: number; offset: number },
+    types: readonly LinkType[] = LINK_TYPES,
+  ) {
+    const rows = await this.domainQuery(types)
       .orderBy("domains.host")
       .limit(limit)
       .offset(offset)
@@ -114,10 +128,10 @@ export class DomainService {
    * @throws {HttpError} 404 if no domain matches the id.
    * @throws {HttpError} 409 if archiving a domain that still has links.
    */
-  async update(id: string, patch: DomainPatch): Promise<Domain> {
+  async update(id: string, patch: DomainPatch, readableTypes: readonly LinkType[] = LINK_TYPES): Promise<Domain> {
     const before = await this.get(id)
     await this.db.transaction().execute(async (tx) => {
-      if (patch.status === "archived") await DomainService.assertNoLinks(tx, id)
+      if (patch.status === "archived") await DomainService.assertNoLinks(tx, id, readableTypes.length === LINK_TYPES.length)
       await tx
         .updateTable("domains")
         .set({ ...patch, updated_at: new Date() })
@@ -140,10 +154,10 @@ export class DomainService {
    * @throws {HttpError} 404 if no domain matches the id.
    * @throws {HttpError} 409 if the domain still has links.
    */
-  async archive(id: string): Promise<Domain> {
+  async archive(id: string, readableTypes: readonly LinkType[] = LINK_TYPES): Promise<Domain> {
     const before = await this.get(id)
     await this.db.transaction().execute(async (tx) => {
-      await DomainService.assertNoLinks(tx, id)
+      await DomainService.assertNoLinks(tx, id, readableTypes.length === LINK_TYPES.length)
       await tx
         .updateTable("domains")
         .set({ status: "archived", updated_at: new Date() })
@@ -197,10 +211,11 @@ export class DomainService {
    *
    * @returns The joined select, ready for a `where`.
    */
-  private domainQuery() {
+  private domainQuery(types: readonly LinkType[]) {
     const counts = this.db
       .selectFrom("links")
       .select(["domain_id", sql<number>`count(*)`.as("n")])
+      .where(FilterUtil.linkTypeScope(types))
       .groupBy("domain_id")
       .as("link_counts")
 
@@ -228,7 +243,7 @@ export class DomainService {
    * @throws {HttpError} 409 if the domain still has links.
    */
   @Log("domain.assertNoLinks", { in: (_tx: Db, domainId: string) => ({ domain_id: domainId }) })
-  private static async assertNoLinks(tx: Db, domainId: string): Promise<void> {
+  private static async assertNoLinks(tx: Db, domainId: string, revealCount = false): Promise<void> {
     await tx.selectFrom("domains").select("id").where("id", "=", domainId).forUpdate().execute()
     const { n = 0 } =
       (await tx
@@ -237,6 +252,7 @@ export class DomainService {
         .where("domain_id", "=", domainId)
         .executeTakeFirst()) ?? {}
     if (n > 0) {
+      if (!revealCount) throw HttpError.conflict("domain still has links; purge them first")
       throw HttpError.conflict(`domain still has ${n} link${n === 1 ? "" : "s"}; purge them first`)
     }
   }

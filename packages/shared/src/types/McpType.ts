@@ -34,7 +34,7 @@ export type McpTool<Input extends z.ZodType = z.ZodType> = {
   input: Input
   annotations: McpToolAnnotations
   /** `null`: every key may call it. */
-  requires: Claim | null
+  requires: Claim | Claim[] | null
   /** Maps validated arguments to the request. */
   request: (args: z.output<Input>) => McpToolRequest
 }

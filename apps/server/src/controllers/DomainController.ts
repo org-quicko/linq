@@ -2,6 +2,7 @@ import {
   domainCreateSchema,
   domainPatchSchema,
   idParamSchema,
+  PermissionUtil,
   paginationSchema,
 } from "@linq/shared"
 import type { Context } from "hono"
@@ -32,7 +33,10 @@ export class DomainController {
   @Log("domainController.list")
   list = async (c: Context) => {
     const { limit, offset } = await RequestUtil.parse(c, "query", paginationSchema)
-    const { data, total } = await this.domainService.list({ limit, offset })
+    const { data, total } = await this.domainService.list(
+      { limit, offset },
+      PermissionUtil.resourceTypes(c.var.principal),
+    )
     return c.json({ data, total, limit, offset })
   }
 
@@ -65,7 +69,7 @@ export class DomainController {
   @Log("domainController.get")
   get = async (c: Context) => {
     const { id } = await RequestUtil.parse(c, "param", idParamSchema)
-    return c.json(await this.domainService.get(id))
+    return c.json(await this.domainService.get(id, PermissionUtil.resourceTypes(c.var.principal)))
   }
 
   /**
@@ -84,7 +88,8 @@ export class DomainController {
     const { id } = await RequestUtil.parse(c, "param", idParamSchema)
     const patch = await RequestUtil.parse(c, "json", domainPatchSchema)
     authorize(c.var.principal, "update", "Domain")
-    return c.json(await this.domainService.update(id, patch))
+    await this.domainService.update(id, patch, PermissionUtil.resourceTypes(c.var.principal))
+    return c.json(await this.domainService.get(id, PermissionUtil.resourceTypes(c.var.principal)))
   }
 
   /**
@@ -103,7 +108,8 @@ export class DomainController {
   archive = async (c: Context) => {
     const { id } = await RequestUtil.parse(c, "param", idParamSchema)
     authorize(c.var.principal, "archive", "Domain")
-    return c.json(await this.domainService.archive(id))
+    await this.domainService.archive(id, PermissionUtil.resourceTypes(c.var.principal))
+    return c.json(await this.domainService.get(id, PermissionUtil.resourceTypes(c.var.principal)))
   }
 
   /**
@@ -120,8 +126,10 @@ export class DomainController {
   @Log("domainController.purge")
   purge = async (c: Context) => {
     const { id } = await RequestUtil.parse(c, "param", idParamSchema)
-    authorize(c.var.principal, "purge", "Link")
-    await this.domainService.purge(await this.domainService.get(id))
+    authorize(c.var.principal, "purge", "Domain")
+    await this.domainService.purge(
+      await this.domainService.get(id, PermissionUtil.resourceTypes(c.var.principal)),
+    )
     return c.body(null, 204)
   }
 }

@@ -1,6 +1,3 @@
-/** What a Link is: a redirect to a Destination, or a Link Tree page. */
-export const LINK_TYPES = ["redirect", "tree"] as const
-
 /** Which colour scheme a Link Tree page uses. `auto` follows the visitor's system. */
 export const LINK_TREE_APPEARANCES = ["auto", "light", "dark"] as const
 

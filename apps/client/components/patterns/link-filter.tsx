@@ -3,7 +3,7 @@
 import type { Link, LinkType } from "@linq/shared"
 import { Command as CommandPrimitive } from "cmdk"
 import { cn } from "cn"
-import { Link2, ListTree, X } from "lucide-react"
+import { Link2, ListTree, ScanLine, X } from "lucide-react"
 import { useRef, useState } from "react"
 import { CommandEmpty, CommandGroup, CommandItem, CommandList } from "@/components/ui/command"
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
@@ -14,6 +14,7 @@ import { useListLinksQuery } from "@/lib/store/links"
 const GROUPS: { type: LinkType; heading: string }[] = [
   { type: "redirect", heading: "Short links" },
   { type: "tree", heading: "Link Trees" },
+  { type: "pixel", heading: "Pixels" },
 ]
 
 /**
@@ -69,7 +70,8 @@ export function LinkFilter({
     type === "all"
       ? GROUPS.map((group) => ({ ...group, rows: rows.filter((l) => l.type === group.type) }))
       : [{ type, heading: undefined, rows }]
-  const Icon = value && valueType === "tree" ? ListTree : Link2
+  const Icon =
+    value && valueType === "tree" ? ListTree : value && valueType === "pixel" ? ScanLine : Link2
 
   function openList() {
     if (open) return

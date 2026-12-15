@@ -5,6 +5,8 @@ import {
   type AnalyticsQuery,
   type AnalyticsSummary,
   type AnalyticsTimeseriesQuery,
+  LINK_TYPES,
+  type LinkType,
   type StatsBucket,
 } from "@linq/shared"
 import { type RawBuilder, type SqlBool, sql } from "kysely"
@@ -83,7 +85,10 @@ export class AnalyticsService {
   @Log("analytics.summary", {
     in: (q: AnalyticsQuery) => ({ source: AnalyticsService.needsDetail(q) ? "detail" : "rollup" }),
   })
-  async summary(q: AnalyticsQuery): Promise<AnalyticsSummary> {
+  async summary(
+    q: AnalyticsQuery,
+    types: readonly LinkType[] = LINK_TYPES,
+  ): Promise<AnalyticsSummary> {
     const detail = AnalyticsService.needsDetail(q)
 
     // A link-scoped read has no orphans by definition, so it skips that query.
@@ -94,6 +99,7 @@ export class AnalyticsService {
       const filters = FilterUtil.visitFilters(
         this.analyticsQueryToVisitFilterQueryConverter.convertFrom(q),
       )
+      filters.push(FilterUtil.visitTypeScope(types))
       const row = await this.db
         .selectFrom("visits")
         .select([AnalyticsService.HUMAN.as("human"), AnalyticsService.BOT.as("bot")])
@@ -110,7 +116,7 @@ export class AnalyticsService {
         orphans = Number(orphanRow.total)
       }
     } else {
-      const scope = [sql<SqlBool>`dimension = 'total'`, ...AnalyticsService.rollupScope(q)]
+      const scope = [sql<SqlBool>`dimension = 'total'`, ...AnalyticsService.rollupScope(q, types)]
       const row = await this.db
         .selectFrom("visit_days")
         .select([AnalyticsService.ROLLUP_HUMAN.as("human"), AnalyticsService.ROLLUP_BOT.as("bot")])
@@ -142,7 +148,10 @@ export class AnalyticsService {
       granularity: q.granularity,
     }),
   })
-  async timeseries(q: AnalyticsTimeseriesQuery): Promise<StatsBucket[]> {
+  async timeseries(
+    q: AnalyticsTimeseriesQuery,
+    types: readonly LinkType[] = LINK_TYPES,
+  ): Promise<StatsBucket[]> {
     const detail = AnalyticsService.needsDetail(q)
 
     if (!detail) {
@@ -156,7 +165,7 @@ export class AnalyticsService {
             AnalyticsService.ROLLUP_BOT.as("bot"),
           ])
           .where("dimension", "=", "total")
-          .where((eb) => eb.and(AnalyticsService.rollupScope(q)))
+          .where((eb) => eb.and(AnalyticsService.rollupScope(q, types)))
           .groupBy(key)
           .orderBy(key, "asc")
           .execute(),
@@ -168,9 +177,12 @@ export class AnalyticsService {
         .selectFrom("visits")
         .select([key.as("key"), AnalyticsService.HUMAN.as("human"), AnalyticsService.BOT.as("bot")])
         .where((eb) =>
-          eb.and(
-            FilterUtil.visitFilters(this.analyticsQueryToVisitFilterQueryConverter.convertFrom(q)),
-          ),
+          eb.and([
+            ...FilterUtil.visitFilters(
+              this.analyticsQueryToVisitFilterQueryConverter.convertFrom(q),
+            ),
+            FilterUtil.visitTypeScope(types),
+          ]),
         )
         .groupBy(key)
         .orderBy(key, "asc")
@@ -190,7 +202,10 @@ export class AnalyticsService {
       source: AnalyticsService.needsDetail(q) ? "detail" : "rollup",
     }),
   })
-  async breakdown(q: AnalyticsBreakdownQuery): Promise<StatsBucket[]> {
+  async breakdown(
+    q: AnalyticsBreakdownQuery,
+    types: readonly LinkType[] = LINK_TYPES,
+  ): Promise<StatsBucket[]> {
     const detail = AnalyticsService.needsDetail(q)
 
     if (!detail) {
@@ -204,7 +219,7 @@ export class AnalyticsService {
             AnalyticsService.ROLLUP_BOT.as("bot"),
           ])
           .where("dimension", "=", q.dimension)
-          .where((eb) => eb.and(AnalyticsService.rollupScope(q)))
+          .where((eb) => eb.and(AnalyticsService.rollupScope(q, types)))
           .groupBy(key)
           .orderBy(sql<number>`sum(count)`, "desc")
           .orderBy(key, "asc")
@@ -219,9 +234,12 @@ export class AnalyticsService {
         .selectFrom("visits")
         .select([key.as("key"), AnalyticsService.HUMAN.as("human"), AnalyticsService.BOT.as("bot")])
         .where((eb) =>
-          eb.and(
-            FilterUtil.visitFilters(this.analyticsQueryToVisitFilterQueryConverter.convertFrom(q)),
-          ),
+          eb.and([
+            ...FilterUtil.visitFilters(
+              this.analyticsQueryToVisitFilterQueryConverter.convertFrom(q),
+            ),
+            FilterUtil.visitTypeScope(types),
+          ]),
         )
         .groupBy(key)
         .orderBy(sql<number>`count(*)`, "desc")
@@ -247,8 +265,8 @@ export class AnalyticsService {
    * @param q - The query.
    * @returns The predicates, to AND together.
    */
-  private static rollupScope(q: AnalyticsQuery): RawBuilder<SqlBool>[] {
-    const scope: RawBuilder<SqlBool>[] = []
+  private static rollupScope(q: AnalyticsQuery, types: readonly LinkType[]): RawBuilder<SqlBool>[] {
+    const scope: RawBuilder<SqlBool>[] = [FilterUtil.visitTypeScope(types)]
     if (q.from) scope.push(sql<SqlBool>`day >= ${q.from}`)
     if (q.to) scope.push(sql<SqlBool>`day <= ${q.to}`)
     if (q.link_id.length) scope.push(sql<SqlBool>`link_id in (${sql.join(q.link_id)})`)

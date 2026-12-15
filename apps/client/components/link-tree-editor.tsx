@@ -11,6 +11,7 @@ import {
   type LinkTreePage,
   type LinkTreeSectionLayout,
   LinkTreeUtil,
+  PermissionUtil,
 } from "@linq/shared"
 import { skipToken } from "@reduxjs/toolkit/query/react"
 import { cn } from "cn"
@@ -63,6 +64,7 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { useGetMeQuery } from "@/lib/store/keys"
 import { withScheme } from "../lib/api"
 import { useRun } from "../lib/hooks"
 import {
@@ -1189,6 +1191,11 @@ function AddItem({
   /** Closes the panel; absent on the top level's, which stays open. */
   onClose?: () => void
 }) {
+  const { data: me } = useGetMeQuery()
+  const canCreateLink = me
+    ? PermissionUtil.can.createLink({ keyId: me.id, claims: me.claims })
+    : false
+  const canReadLink = me ? PermissionUtil.can.readLink({ keyId: me.id, claims: me.claims }) : false
   const [url, setUrl] = useState("")
   const urlId = useId()
 
@@ -1220,57 +1227,67 @@ function AddItem({
           <IconButton icon={X} label="Close" className="-my-1 size-7" onClick={onClose} />
         ) : null}
       </div>
-      <LinkFilter
-        value=""
-        name=""
-        type="redirect"
-        status="active"
-        domainId={domainId || undefined}
-        placeholder="Search your short links"
-        className="relative"
-        fieldClassName="w-full text-sm"
-        onSelect={(id, name, link) =>
-          onAdd({
-            key: crypto.randomUUID(),
-            label: "",
-            target: {
-              kind: "link",
-              id,
-              name,
-              short_url: link.short_url,
-              domain_id: link.domain_id,
-              icon_url: link.icon_url,
-              thumbnail_url: link.thumbnail_url,
-              depth: 0,
-            },
-          })
-        }
-      />
-      <div aria-hidden className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span className="h-px flex-1 bg-border" />
-        or
-        <span className="h-px flex-1 bg-border" />
-      </div>
-      <form onSubmit={addUrl} className="flex gap-2">
-        <label htmlFor={urlId} className="sr-only">
-          Or paste a URL
-        </label>
-        <Input
-          id={urlId}
-          value={url}
-          onChange={(event) => setUrl(event.target.value)}
-          placeholder="Paste a URL to shorten it"
-          className="h-9 min-w-0 bg-background"
+      {canReadLink ? (
+        <LinkFilter
+          value=""
+          name=""
+          type="redirect"
+          status="active"
+          domainId={domainId || undefined}
+          placeholder="Search your short links"
+          className="relative"
+          fieldClassName="w-full text-sm"
+          onSelect={(id, name, link) =>
+            onAdd({
+              key: crypto.randomUUID(),
+              label: "",
+              target: {
+                kind: "link",
+                id,
+                name,
+                short_url: link.short_url,
+                domain_id: link.domain_id,
+                icon_url: link.icon_url,
+                thumbnail_url: link.thumbnail_url,
+                depth: 0,
+              },
+            })
+          }
         />
-        <Button
-          type="submit"
-          variant="outline"
-          className="h-9 cursor-pointer"
-          disabled={!url.trim()}
-        >
-          Add
-        </Button>
-      </form>
+      ) : null}
+      {canCreateLink ? (
+        <>
+          <div aria-hidden className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
+            or
+            <span className="h-px flex-1 bg-border" />
+          </div>
+          <form onSubmit={addUrl} className="flex gap-2">
+            <label htmlFor={urlId} className="sr-only">
+              Or paste a URL
+            </label>
+            <Input
+              id={urlId}
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="Paste a URL to shorten it"
+              className="h-9 min-w-0 bg-background"
+            />
+            <Button
+              type="submit"
+              variant="outline"
+              className="h-9 cursor-pointer"
+              disabled={!url.trim()}
+            >
+              Add
+            </Button>
+          </form>
+        </>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          Creating a new short link requires the create Link claim.
+        </p>
+      )}
     </div>
   )
 }

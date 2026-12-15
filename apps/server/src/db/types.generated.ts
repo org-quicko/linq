@@ -44,7 +44,7 @@ export interface DB {
     id: Generated<string>
     domain_id: string
     slug: string
-    type: Generated<"redirect" | "tree">
+    type: Generated<"redirect" | "tree" | "pixel">
     destination: string | null
     name: string | null
     description: string | null

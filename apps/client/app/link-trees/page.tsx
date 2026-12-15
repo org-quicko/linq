@@ -58,7 +58,11 @@ import { useArchiveLinkMutation, useLinksFeedInfiniteQuery } from "../../lib/sto
 
 /** Every active Link Tree: one short link per page of links. */
 export default function LinkTreesPage() {
-  return <AppShell>{(actor) => <LinkTreesList actor={actor} />}</AppShell>
+  return (
+    <AppShell requires={PermissionUtil.can.readLinkTree}>
+      {(actor) => <LinkTreesList actor={actor} />}
+    </AppShell>
+  )
 }
 
 function LinkTreesList({ actor }: { actor: Actor }) {
@@ -75,7 +79,7 @@ function LinkTreesList({ actor }: { actor: Actor }) {
   })
   const rows = trees.data?.pages.flatMap((page: Page<Link>) => page.data) ?? []
   const selection = useSelection(rows)
-  const archivable = PermissionUtil.can.archiveLink(actor)
+  const archivable = PermissionUtil.can.archiveLinkTree(actor)
   const filtering = Boolean(settledSearch || domain_id)
 
   // The same sentinel-plus-button paging as Short links.
@@ -100,7 +104,7 @@ function LinkTreesList({ actor }: { actor: Actor }) {
           title="Link Trees"
           description="A single short link that opens a page of your other links."
           actions={
-            PermissionUtil.can.createLink(actor) ? (
+            PermissionUtil.can.createLinkTree(actor) ? (
               <Button type="button" onClick={() => router.push("/link-trees/new/")}>
                 <Plus className="size-3.5" />
                 Create link tree
@@ -193,9 +197,9 @@ function LinkTreeRow({
   const { run } = useRun()
   const [confirmArchive, setConfirmArchive] = useState(false)
 
-  const editable = PermissionUtil.can.editLink(actor)
-  const duplicatable = PermissionUtil.can.createLink(actor)
-  const archivable = PermissionUtil.can.archiveLink(actor)
+  const editable = PermissionUtil.can.editLinkTree(actor)
+  const duplicatable = PermissionUtil.can.createLinkTree(actor)
+  const archivable = PermissionUtil.can.archiveLinkTree(actor)
   const items = `${link.item_count} ${link.item_count === 1 ? "item" : "items"}`
 
   return (

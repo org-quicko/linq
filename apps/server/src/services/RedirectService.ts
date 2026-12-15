@@ -125,6 +125,7 @@ export class RedirectService {
         this.linkTreeRowsToResolvedLinkTreeConverter.convertFrom(row, tree, items),
       )
     }
+    if (row.type === "pixel") return this.linkRowToResolvedTargetConverter.convertFrom(row, [])
     // Rules ride inside the same entry: every hit that resolves reads them, so
     // caching the link without them would leave a query behind on the hot path.
     return this.linkRowToResolvedTargetConverter.convertFrom(

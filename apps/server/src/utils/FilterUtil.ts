@@ -1,5 +1,7 @@
 import {
+  LINK_TYPES,
   type LinkListQuery,
+  type LinkType,
   NOT_RECORDED,
   type Platform,
   type QrCodeListQuery,
@@ -10,6 +12,21 @@ import { DateTimeUtil } from "./DateTimeUtil.ts"
 
 /** List filters as SQL predicates, for links, QR codes and the raw visit log. */
 export class FilterUtil {
+  /** Empty scopes deny all; enum values are always query parameters. */
+  static linkTypeScope(types: readonly LinkType[]): RawBuilder<SqlBool> {
+    return types.length ? sql<SqlBool>`links.type in (${sql.join(types)})` : sql<SqlBool>`false`
+  }
+
+  /**
+   * Applies equally to visits and visit_days, so `link_id` stays unqualified like
+   * the other visit filters. Orphans retain their own access policy.
+   */
+  static visitTypeScope(types: readonly LinkType[]): RawBuilder<SqlBool> {
+    if (types.length === LINK_TYPES.length) return sql<SqlBool>`true`
+    if (!types.length) return sql<SqlBool>`link_id is null`
+    return sql<SqlBool>`(link_id is null or link_id in (select links.id from links where ${FilterUtil.linkTypeScope(types)}))`
+  }
+
   /**
    * The link list's filters, as predicates over `links` columns only, so the page
    * query (which joins) and the count query (which does not) share them. Expiry

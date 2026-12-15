@@ -1,7 +1,7 @@
 "use client"
 
-import { type Link, PermissionUtil } from "@linq/shared"
-import { Archive, Link2, ListTree, RotateCcw, Trash2 } from "lucide-react"
+import { type Actor, type Link, PermissionUtil } from "@linq/shared"
+import { Archive, Link2, ListTree, RotateCcw, ScanLine, Trash2 } from "lucide-react"
 import { AppShell } from "@/components/app-shell"
 import { ConfirmButton, When } from "@/components/common"
 import {
@@ -39,18 +39,22 @@ import {
  * reaching this page at all is already an admin-only action.
  */
 export default function ArchivesPage() {
-  return <AppShell requires={PermissionUtil.can.purge}>{() => <Archives />}</AppShell>
+  return (
+    <AppShell requires={PermissionUtil.can.archives}>
+      {(actor) => <Archives actor={actor} />}
+    </AppShell>
+  )
 }
 
-function Archives() {
+function Archives({ actor }: { actor: Actor }) {
   return (
     <div className="no-scrollbar flex h-full min-h-0 flex-col gap-4 overflow-y-auto px-7 py-6">
-      <ArchivedLinksTab />
+      <ArchivedLinksTab actor={actor} />
     </div>
   )
 }
 
-function ArchivedLinksTab() {
+function ArchivedLinksTab({ actor }: { actor: Actor }) {
   const links = useListLinksQuery({ status: "archived", type: "all", limit: 200 })
   const rows = links.data?.data ?? []
   const [updateLink] = useUpdateLinkMutation()
@@ -58,6 +62,14 @@ function ArchivedLinksTab() {
   const [purgeArchivedLinks] = usePurgeArchivedLinksMutation()
   const { run, saving } = useRun()
   const selection = useSelection(rows)
+  const selectedRows = rows.filter((row) => selection.selected.includes(row.id))
+  const canRestoreSelection =
+    selectedRows.length > 0 &&
+    selectedRows.every((row) => PermissionUtil.canResource(actor, "restore", row.type))
+  const canPurgeSelection =
+    selectedRows.length > 0 &&
+    selectedRows.every((row) => PermissionUtil.canResource(actor, "purge", row.type))
+  const canPurge = PermissionUtil.resourceTypes(actor, "purge").length > 0
   const picked = plural(selection.selected.length, "link")
 
   function restoreSelected() {
@@ -100,14 +112,14 @@ function ArchivedLinksTab() {
     <>
       <PageHeader
         title="Archives"
-        description="Archived links stop redirecting and disappear from your short links list, but stay recoverable until you delete them for good."
+        description="Archived Links, Link Trees and Pixels stop serving their content. Restore them here, or delete them permanently."
         actions={
-          rows.length > 0 ? (
+          rows.length > 0 && canPurge ? (
             <ConfirmButton
               variant="outline"
               className="shrink-0 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
               title="Empty the archive?"
-              description="Deletes every archived link for good, and every visit ever recorded on each of them. This cannot be undone."
+              description="Deletes archived resources your key may purge, along with their Visits. Other resource types remain archived. This cannot be undone."
               confirmLabel="Empty archive"
               onConfirm={emptyArchive}
             >
@@ -125,7 +137,7 @@ function ArchivedLinksTab() {
             variant="outline"
             size="sm"
             className="cursor-pointer"
-            disabled={saving}
+            disabled={saving || !canRestoreSelection}
             onClick={restoreSelected}
           >
             <RotateCcw />
@@ -133,7 +145,7 @@ function ArchivedLinksTab() {
           </Button>
           <ConfirmButton
             size="sm"
-            disabled={saving}
+            disabled={saving || !canPurgeSelection}
             title={`Delete ${picked} for good?`}
             description="This destroys each selected link and every visit ever recorded on it. It cannot be undone, and their slugs become free for reuse."
             confirmLabel="Delete for good"
@@ -160,6 +172,8 @@ function ArchivedLinksTab() {
                 <RowCardTile>
                   {link.type === "tree" ? (
                     <ListTree className="size-4" />
+                  ) : link.type === "pixel" ? (
+                    <ScanLine className="size-4" />
                   ) : (
                     <Link2 className="size-4" />
                   )}
@@ -168,25 +182,37 @@ function ArchivedLinksTab() {
             }
             actions={
               <>
-                <IconButton icon={RotateCcw} label="Restore link" onClick={() => restore(link)} />
-                <ConfirmButton
-                  className="size-10"
-                  ariaLabel="Delete permanently"
-                  title={`Delete ${shortLinkText(link)}?`}
-                  description="This destroys the link and every visit ever recorded on it. It cannot be undone, and the slug becomes free for reuse on this domain."
-                  confirmLabel="Delete for good"
-                  confirmText={link.slug}
-                  onConfirm={() => purge(link)}
-                >
-                  <Trash2 />
-                </ConfirmButton>
+                {PermissionUtil.canResource(actor, "restore", link.type) ? (
+                  <IconButton
+                    icon={RotateCcw}
+                    label="Restore resource"
+                    onClick={() => restore(link)}
+                  />
+                ) : null}
+                {PermissionUtil.canResource(actor, "purge", link.type) ? (
+                  <ConfirmButton
+                    className="size-10"
+                    ariaLabel="Delete permanently"
+                    title={`Delete ${shortLinkText(link)}?`}
+                    description="This destroys the link and every visit ever recorded on it. It cannot be undone, and the slug becomes free for reuse on this domain."
+                    confirmLabel="Delete for good"
+                    confirmText={link.slug}
+                    onConfirm={() => purge(link)}
+                  >
+                    <Trash2 />
+                  </ConfirmButton>
+                ) : null}
               </>
             }
           >
             <ShortLink link={link} />
             <span className="truncate text-xs text-muted-foreground">
-              {link.type === "tree" ? "Link Tree" : link.destination} · Archived{" "}
-              <When iso={link.updated_at} relative />
+              {link.type === "tree"
+                ? "Link Tree"
+                : link.type === "pixel"
+                  ? "Pixel"
+                  : link.destination}{" "}
+              · Archived <When iso={link.updated_at} relative />
             </span>
           </RowCard>
         )}

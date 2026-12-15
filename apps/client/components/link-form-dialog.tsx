@@ -475,7 +475,7 @@ function defaultTitle(destination: string): string {
  * `YYYY-MM-DDTHH:mm` local value `toDatetimeLocal` produces. A picked day
  * with no time yet expires at the end of that day.
  */
-function ExpiryField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+export function ExpiryField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const [date = "", time = ""] = value.split("T")
   const pad = (n: number) => String(n).padStart(2, "0")
   const now = new Date()

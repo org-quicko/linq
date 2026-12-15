@@ -262,8 +262,8 @@ export class LinkTreeService {
         ? "link not found"
         : link.domain_id !== domainId
           ? "must be a link on the tree's domain"
-          : link.type === "tree"
-            ? "a link tree cannot list another link tree"
+          : link.type !== "redirect"
+            ? "a link tree can only list redirect links"
             : link.status === "archived"
               ? "link is archived"
               : null

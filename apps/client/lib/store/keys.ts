@@ -1,4 +1,11 @@
-import type { ApiKey, ApiKeyCreated, ApiKeySummary, KeyPreset, Page } from "@linq/shared"
+import type {
+  ApiKey,
+  ApiKeyCreateBody,
+  ApiKeyCreated,
+  ApiKeySummary,
+  KeyPreset,
+  Page,
+} from "@linq/shared"
 import { api, qs } from "../api"
 import type { Server } from "../servers"
 import { apiSlice } from "./api"
@@ -24,10 +31,7 @@ export const keysApi = apiSlice.injectEndpoints({
           : [{ type: "Key" as const, id: "LIST" }],
     }),
 
-    mintKey: build.mutation<
-      ApiKeyCreated,
-      { name: string; preset: KeyPreset; expires_at?: string | null }
-    >({
+    mintKey: build.mutation<ApiKeyCreated, ApiKeyCreateBody>({
       query: (body) => ({ path: "/v1/keys", method: "POST", body }),
       invalidatesTags: [{ type: "Key", id: "LIST" }],
     }),

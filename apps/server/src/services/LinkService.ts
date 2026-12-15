@@ -13,6 +13,7 @@ import type {
   Rule,
   RuleInput,
 } from "@linq/shared"
+import { LINK_TYPES } from "@linq/shared"
 import { sql } from "kysely"
 import type { Config } from "../config.ts"
 import {
@@ -103,8 +104,11 @@ export class LinkService {
    * @param q - Filters, sort and page.
    * @returns The page, and the total the filters match.
    */
-  async list(q: LinkListQuery): Promise<{ data: Link[]; total: number }> {
-    const filters = FilterUtil.linkFilters(q)
+  async list(
+    q: LinkListQuery,
+    types: readonly LinkType[] = LINK_TYPES,
+  ): Promise<{ data: Link[]; total: number }> {
+    const filters = [...FilterUtil.linkFilters(q), FilterUtil.linkTypeScope(types)]
     // Every sortable column in one place; `visits` is the joined expression
     // rather than a column, which is why this is a map and not a field name.
     const sortable = {
@@ -140,8 +144,13 @@ export class LinkService {
    * @param type - Which type of link to count.
    * @returns The count.
    */
-  async count(status: ResourceStatus | "all", type: LinkType | "all"): Promise<number> {
+  async count(
+    status: ResourceStatus | "all",
+    type: LinkType | "all",
+    types: readonly LinkType[] = LINK_TYPES,
+  ): Promise<number> {
     let query = this.db.selectFrom("links").select((eb) => eb.fn.countAll<number>().as("total"))
+    query = query.where(FilterUtil.linkTypeScope(types))
     if (status !== "all") query = query.where("status", "=", status)
     if (type !== "all") query = query.where("type", "=", type)
     const { total = 0 } = (await query.executeTakeFirst()) ?? {}
@@ -267,10 +276,16 @@ export class LinkService {
    * @param patch - The validated patch body.
    * @returns The updated link.
    */
-  async update(existing: LinkRow, patch: LinkPatch): Promise<Link> {
-    if (existing.type === "tree") LinkService.assertNoRedirectFields(patch)
+  async update(
+    existing: LinkRow,
+    patch: LinkPatch,
+    readableTypes: readonly LinkType[] = LINK_TYPES,
+  ): Promise<Link> {
+    if (existing.type !== "redirect") LinkService.assertNoRedirectFields(patch)
+    if (existing.type === "pixel" && patch.listed === true)
+      throw HttpError.validation("pixels cannot be publicly listed")
     if (patch.status === "archived" && existing.status !== "archived") {
-      await this.assertNotListed(existing)
+      await this.assertNotListed(existing, readableTypes.includes("tree"))
     }
     const fetched =
       patch.destination !== undefined ? await this.metadata.fetch(patch.destination) : null
@@ -300,7 +315,7 @@ export class LinkService {
    * @throws {HttpError} 409 for a Link Tree, which has no destination.
    */
   async refreshPreview(existing: LinkRow): Promise<Link> {
-    if (!existing.destination) throw HttpError.conflict("a link tree has no destination to fetch")
+    if (!existing.destination) throw HttpError.conflict("this resource has no destination to fetch")
     const fetched = await this.metadata.fetch(existing.destination)
     await this.db
       .updateTable("links")
@@ -323,8 +338,8 @@ export class LinkService {
    * @returns The archived link.
    * @throws {HttpError} 409 if an active Link Tree lists it.
    */
-  async archive(existing: LinkRow): Promise<Link> {
-    await this.assertNotListed(existing)
+  async archive(existing: LinkRow, readableTypes: readonly LinkType[] = LINK_TYPES): Promise<Link> {
+    await this.assertNotListed(existing, readableTypes.includes("tree"))
     await this.db
       .updateTable("links")
       .set({ status: "archived", updated_at: new Date() })
@@ -354,14 +369,15 @@ export class LinkService {
    *
    * @returns How many links were destroyed.
    */
-  async purgeArchived(): Promise<number> {
+  async purgeArchived(types: readonly LinkType[] = LINK_TYPES): Promise<number> {
     const archived = await this.db
       .selectFrom("links")
       .select(["id", "domain_id", "slug"])
       .where("status", "=", "archived")
+      .where(FilterUtil.linkTypeScope(types))
       .execute()
     const stale = await this.staleKeys(archived)
-    const rows = await this.deleteArchived()
+    const rows = await this.deleteArchived(types)
     await this.cache.del(
       ...stale,
       ...rows.flatMap((row) => CacheKeyUtil.linkKeys(row.domain_id, row.slug)),
@@ -378,13 +394,17 @@ export class LinkService {
    * @param limit - Keep only the busiest this many; absent keeps every tag.
    * @returns Each tag, with how many active links carry it.
    */
-  listTags(limit?: number): Promise<{ tag: string; count: number }[]> {
+  listTags(
+    limit?: number,
+    types: readonly LinkType[] = LINK_TYPES,
+  ): Promise<{ tag: string; count: number }[]> {
     return (
       this.db
         .selectFrom("link_tags")
         .innerJoin("tags", "tags.id", "link_tags.tag_id")
         .innerJoin("links", "links.id", "link_tags.link_id")
         .where("links.status", "=", "active")
+        .where(FilterUtil.linkTypeScope(types))
         .select(["tags.name as tag", (eb) => eb.fn.countAll<number>().as("count")])
         .groupBy("tags.name")
         .orderBy("count", "desc")
@@ -403,7 +423,8 @@ export class LinkService {
    * @throws {HttpError} 404 if no link matches the id, rather than an empty list.
    */
   async listRules(id: string): Promise<Rule[]> {
-    await this.load(id)
+    const link = await this.load(id)
+    if (link.type !== "redirect") throw HttpError.conflict("only redirect links have rules")
     return (await new RuleService(this.db).list(id)).map((row) =>
       this.ruleRowToRuleConverter.convertFrom(row),
     )
@@ -417,7 +438,7 @@ export class LinkService {
    * @returns The rules as stored.
    */
   async replaceRules(link: LinkRow, rules: RuleInput[]): Promise<Rule[]> {
-    if (link.type === "tree") throw HttpError.conflict("a link tree has no rules")
+    if (link.type !== "redirect") throw HttpError.conflict("only redirect links have rules")
     await this.db.transaction().execute((tx) => new RuleService(tx).replace(link.id, rules))
     // The redirect caches a link's rules inside its target entry, so replacing
     // them clears it just as editing the link itself does.
@@ -514,7 +535,7 @@ export class LinkService {
    * @param link - The Link about to be archived.
    * @throws {HttpError} 409 naming the trees that list it.
    */
-  private async assertNotListed(link: Pick<LinkRow, "id">): Promise<void> {
+  private async assertNotListed(link: Pick<LinkRow, "id">, revealTrees: boolean): Promise<void> {
     const trees = await this.db
       .selectFrom("link_tree_items")
       .innerJoin("links", "links.id", "link_tree_items.tree_id")
@@ -524,6 +545,8 @@ export class LinkService {
       .where("links.status", "=", "active")
       .execute()
     if (trees.length === 0) return
+    if (!revealTrees)
+      throw HttpError.conflict("link is used in an active link tree; remove it before archiving")
     const names = trees.map((tree) => tree.name ?? tree.slug).join(", ")
     throw HttpError.conflict(
       `link is used in ${trees.length === 1 ? "a link tree" : `${trees.length} link trees`} (${names}); remove it from ${trees.length === 1 ? "that tree" : "them"} first`,
@@ -564,7 +587,7 @@ export class LinkService {
       fields.map((field) => ({
         code: "custom",
         path: [field],
-        message: "a link tree has no redirect settings",
+        message: "this resource has no redirect settings",
       })),
     )
   }
@@ -612,10 +635,11 @@ export class LinkService {
   @Log("link.purgeAll", {
     out: (deleted: { domain_id: string; slug: string }[]) => ({ purged: deleted.length }),
   })
-  private async deleteArchived() {
+  private async deleteArchived(types: readonly LinkType[]) {
     return this.db
       .deleteFrom("links")
       .where("status", "=", "archived")
+      .where(FilterUtil.linkTypeScope(types))
       .returning(["domain_id", "slug"])
       .execute()
   }

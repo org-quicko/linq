@@ -9,7 +9,7 @@ A self-hosted link shortener: short **Links** on your own **Domains**, the
 
 **Link**:
 A **Slug** on a **Domain**. A redirect Link sends people to a **Destination**;
-a **Link Tree** serves a page instead.
+a **Link Tree** serves a page, and a **Pixel** serves an invisible image.
 _Avoid_: Short URL, URL, bitlink
 
 **Slug**:
@@ -44,6 +44,11 @@ A **Link** that serves a hosted page (title, description, image and its own
 appearance) listing **Items**, in the style of social-media profile link
 pages. A view of that page is a **Visit** on the Link Tree.
 _Avoid_: Link page, link-in-bio, bio page
+
+**Pixel**:
+A **Link** whose invisible image can be embedded in email or external content.
+Each image request is a **Visit**, which does not prove a person read the content.
+_Avoid_: Beacon, email open, tracking image
 
 **Item**:
 An ordered entry on a **Link Tree**: a label and a target redirect **Link** on
@@ -134,6 +139,12 @@ _Avoid_: User, account, token
 
 **Role**:
 What a **Key** may do: `viewer` reads; `editor` also creates and edits any
-**Link**; `admin` also archives, restores and purges, and manages **Domains**
-and **Keys**.
+**Link**, **Link Tree** or **Pixel**; `admin` also archives, restores and purges,
+and manages **Domains** and **Keys**. These are presets; a Key may instead carry
+an independent set of **Claims**.
 _Avoid_: Permission level, scope
+
+**Claim**:
+One action a **Key** may perform on a resource. Claims for redirect **Links**,
+**Link Trees** and **Pixels** are independent.
+_Avoid_: Role, permission level
