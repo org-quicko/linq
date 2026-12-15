@@ -43,7 +43,7 @@ export class LinkTreeTools {
         "One link tree by id (find trees with list_links type tree): its page settings and its whole ordered items list, headings with their layout and depth included. Read it before update_link_tree, which replaces the list.",
       input: z.strictObject({ id: McpToolSchema.id }),
       annotations: { readOnlyHint: true, openWorldHint: false },
-      requires: { action: "read", subject: "Link" },
+      requires: { action: "read", subject: "LinkTree" },
       request: (args) => ({ method: "GET", path: `/link-trees/${McpToolSchema.segment(args.id)}` }),
     })
   }
@@ -55,7 +55,7 @@ export class LinkTreeTools {
       description: `Create a link tree: one short link on a domain (find domain_id with list_domains) whose page lists other short links, optionally grouped under headings. Omit slug for a random one; a custom slug is permanent. name is the page title. The whole tree, and every short link a url entry creates, is made in one step or not at all. ${ITEMS_GUIDE}`,
       input: z.strictObject(linkTreeCreateSchema.shape),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-      requires: { action: "create", subject: "Link" },
+      requires: { action: "create", subject: "LinkTree" },
       request: (args) => ({ method: "POST", path: "/link-trees", body: args }),
     })
   }
@@ -67,7 +67,7 @@ export class LinkTreeTools {
       description: `Change some of a link tree's fields; anything omitted is left as it is. slug and domain are permanent. items, when given, replaces the whole list, so read it with get_link_tree first and send it back with your change. Adding a url entry also needs permission to create links. To archive or restore the tree use archive_link or restore_link. ${ITEMS_GUIDE}`,
       input: z.strictObject({ id: McpToolSchema.id, ...linkTreePatchSchema.shape }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
-      requires: { action: "update", subject: "Link" },
+      requires: { action: "update", subject: "LinkTree" },
       request: ({ id, ...patch }) => ({
         method: "PATCH",
         path: `/link-trees/${McpToolSchema.segment(id)}`,

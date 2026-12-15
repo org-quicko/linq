@@ -1,5 +1,6 @@
 import {
   idParamSchema,
+  PermissionUtil,
   qrCodeCreateSchema,
   qrCodeListQuerySchema,
   qrCodePatchSchema,
@@ -35,7 +36,15 @@ export class QrCodeController {
   @Log("qrCodeController.list")
   list = async (c: Context) => {
     const q = await RequestUtil.parse(c, "query", qrCodeListQuerySchema)
-    const { data, total } = await this.qrCodeService.list(q)
+    authorize(c.var.principal, "read", "QrCode")
+    if (q.link_id) {
+      const link = await this.linkService.load(q.link_id)
+      authorize(c.var.principal, "read", PermissionUtil.subjectForType(link.type))
+    }
+    const { data, total } = await this.qrCodeService.list(
+      q,
+      PermissionUtil.resourceTypes(c.var.principal),
+    )
     return c.json({ data, total, limit: q.limit, offset: q.offset })
   }
 
@@ -55,7 +64,7 @@ export class QrCodeController {
   create = async (c: Context) => {
     const body = await RequestUtil.parse(c, "json", qrCodeCreateSchema)
     const link = await this.linkService.load(body.link_id)
-    authorize(c.var.principal, "update", "Link")
+    authorize(c.var.principal, "update", PermissionUtil.subjectForType(link.type))
     return c.json(await this.qrCodeService.create(link, body), 201)
   }
 
@@ -71,6 +80,10 @@ export class QrCodeController {
   @Log("qrCodeController.get")
   get = async (c: Context) => {
     const { id } = await RequestUtil.parse(c, "param", idParamSchema)
+    const qr = await this.qrCodeService.load(id)
+    const link = await this.linkService.load(qr.link_id)
+    authorize(c.var.principal, "read", "QrCode")
+    authorize(c.var.principal, "read", PermissionUtil.subjectForType(link.type))
     return c.json(await this.qrCodeService.get(id))
   }
 
@@ -88,8 +101,9 @@ export class QrCodeController {
   update = async (c: Context) => {
     const { id } = await RequestUtil.parse(c, "param", idParamSchema)
     const patch = await RequestUtil.parse(c, "json", qrCodePatchSchema)
-    await this.qrCodeService.load(id)
-    authorize(c.var.principal, "update", "Link")
+    const qr = await this.qrCodeService.load(id)
+    const link = await this.linkService.load(qr.link_id)
+    authorize(c.var.principal, "update", PermissionUtil.subjectForType(link.type))
     return c.json(await this.qrCodeService.update(id, patch))
   }
 
@@ -106,8 +120,9 @@ export class QrCodeController {
   @Log("qrCodeController.delete")
   delete = async (c: Context) => {
     const { id } = await RequestUtil.parse(c, "param", idParamSchema)
-    await this.qrCodeService.load(id)
-    authorize(c.var.principal, "update", "Link")
+    const qr = await this.qrCodeService.load(id)
+    const link = await this.linkService.load(qr.link_id)
+    authorize(c.var.principal, "update", PermissionUtil.subjectForType(link.type))
     await this.qrCodeService.delete(id)
     return c.body(null, 204)
   }

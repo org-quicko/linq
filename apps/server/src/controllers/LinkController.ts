@@ -4,6 +4,7 @@ import {
   linkCreateSchema,
   linkListQuerySchema,
   linkPatchSchema,
+  PermissionUtil,
   rulesPutSchema,
   tagListQuerySchema,
 } from "@linq/shared"
@@ -36,7 +37,11 @@ export class LinkController {
   @Log("linkController.list")
   list = async (c: Context) => {
     const q = await RequestUtil.parse(c, "query", linkListQuerySchema)
-    const { data, total } = await this.linkService.list(q)
+    if (q.type !== "all") authorize(c.var.principal, "read", PermissionUtil.subjectForType(q.type))
+    const { data, total } = await this.linkService.list(
+      q,
+      PermissionUtil.resourceTypes(c.var.principal),
+    )
     return c.json({ data, total, limit: q.limit, offset: q.offset })
   }
 
@@ -51,7 +56,14 @@ export class LinkController {
   @Log("linkController.count")
   count = async (c: Context) => {
     const { status, type } = await RequestUtil.parse(c, "query", linkCountQuerySchema)
-    return c.json({ total: await this.linkService.count(status, type) })
+    if (type !== "all") authorize(c.var.principal, "read", PermissionUtil.subjectForType(type))
+    return c.json({
+      total: await this.linkService.count(
+        status,
+        type,
+        PermissionUtil.resourceTypes(c.var.principal),
+      ),
+    })
   }
 
   /**
@@ -84,6 +96,8 @@ export class LinkController {
   @Log("linkController.get")
   get = async (c: Context) => {
     const { id } = await RequestUtil.parse(c, "param", idParamSchema)
+    const existing = await this.linkService.load(id)
+    authorize(c.var.principal, "read", PermissionUtil.subjectForType(existing.type))
     return c.json(await this.linkService.get(id))
   }
 
@@ -103,8 +117,14 @@ export class LinkController {
     const { id } = await RequestUtil.parse(c, "param", idParamSchema)
     const patch = await RequestUtil.parse(c, "json", linkPatchSchema)
     const existing = await this.linkService.load(id)
-    authorize(c.var.principal, patch.status !== undefined ? "archive" : "update", "Link")
-    return c.json(await this.linkService.update(existing, patch))
+    const subject = PermissionUtil.subjectForType(existing.type)
+    if (patch.status !== undefined)
+      authorize(c.var.principal, patch.status === "active" ? "restore" : "archive", subject)
+    if (patch.status === undefined || Object.keys(patch).some((field) => field !== "status"))
+      authorize(c.var.principal, "update", subject)
+    return c.json(
+      await this.linkService.update(existing, patch, PermissionUtil.resourceTypes(c.var.principal)),
+    )
   }
 
   /**
@@ -119,7 +139,7 @@ export class LinkController {
   refreshPreview = async (c: Context) => {
     const { id } = await RequestUtil.parse(c, "param", idParamSchema)
     const existing = await this.linkService.load(id)
-    authorize(c.var.principal, "update", "Link")
+    authorize(c.var.principal, "update", PermissionUtil.subjectForType(existing.type))
     return c.json(await this.linkService.refreshPreview(existing))
   }
 
@@ -138,8 +158,10 @@ export class LinkController {
   archive = async (c: Context) => {
     const { id } = await RequestUtil.parse(c, "param", idParamSchema)
     const existing = await this.linkService.load(id)
-    authorize(c.var.principal, "archive", "Link")
-    return c.json(await this.linkService.archive(existing))
+    authorize(c.var.principal, "archive", PermissionUtil.subjectForType(existing.type))
+    return c.json(
+      await this.linkService.archive(existing, PermissionUtil.resourceTypes(c.var.principal)),
+    )
   }
 
   /**
@@ -157,8 +179,9 @@ export class LinkController {
   @Log("linkController.purge")
   purge = async (c: Context) => {
     const { id } = await RequestUtil.parse(c, "param", idParamSchema)
-    authorize(c.var.principal, "purge", "Link")
-    await this.linkService.purge(await this.linkService.load(id))
+    const existing = await this.linkService.load(id)
+    authorize(c.var.principal, "purge", PermissionUtil.subjectForType(existing.type))
+    await this.linkService.purge(existing)
     return c.body(null, 204)
   }
 
@@ -172,8 +195,9 @@ export class LinkController {
    */
   @Log("linkController.purgeArchived")
   purgeArchived = async (c: Context) => {
-    authorize(c.var.principal, "purge", "Link")
-    return c.json({ purged: await this.linkService.purgeArchived() })
+    const types = PermissionUtil.resourceTypes(c.var.principal, "purge")
+    if (!types.length) authorize(c.var.principal, "purge", "Link")
+    return c.json({ purged: await this.linkService.purgeArchived(types) })
   }
 
   /**
@@ -188,6 +212,8 @@ export class LinkController {
   @Log("linkController.listRules")
   listRules = async (c: Context) => {
     const { id } = await RequestUtil.parse(c, "param", idParamSchema)
+    const existing = await this.linkService.load(id)
+    authorize(c.var.principal, "read", PermissionUtil.subjectForType(existing.type))
     return c.json(await this.linkService.listRules(id))
   }
 
@@ -221,6 +247,8 @@ export class LinkController {
   @Log("linkController.listTags")
   listTags = async (c: Context) => {
     const { limit } = await RequestUtil.parse(c, "query", tagListQuerySchema)
-    return c.json(await this.linkService.listTags(limit))
+    return c.json(
+      await this.linkService.listTags(limit, PermissionUtil.resourceTypes(c.var.principal)),
+    )
   }
 }

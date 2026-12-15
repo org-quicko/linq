@@ -90,7 +90,11 @@ export class McpService {
     if (!tool) throw McpService.invalidParams(`unknown tool: ${name}`)
 
     if (!McpToolCatalog.permits(tool, caller.principal.ability)) {
-      const claim = tool.requires ? `${tool.requires.action} ${tool.requires.subject}` : ""
+      const claim = tool.requires
+        ? (Array.isArray(tool.requires) ? tool.requires : [tool.requires])
+            .map((grant) => `${grant.action} ${grant.subject}`)
+            .join(" or ")
+        : ""
       return this.refusal(
         HttpError.forbidden(`this key lacks the "${claim}" claim ${tool.name} needs`),
       )

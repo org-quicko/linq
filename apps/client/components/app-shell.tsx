@@ -3,7 +3,7 @@
 import { type Actor, PermissionUtil } from "@linq/shared"
 import { skipToken } from "@reduxjs/toolkit/query/react"
 import { cn } from "cn"
-import { Archive, LineChart, Link2, ListTree, Settings } from "lucide-react"
+import { Archive, LineChart, Link2, ListTree, ScanLine, Settings } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { type ReactNode, useEffect } from "react"
@@ -38,10 +38,21 @@ type NavItem = {
 }
 
 const NAV: NavItem[] = [
-  { href: "/links/", label: "Short links", icon: Link2, visible: () => true },
-  { href: "/link-trees/", label: "Link Trees", icon: ListTree, visible: () => true },
-  { href: "/analytics/", label: "Analytics", icon: LineChart, visible: () => true },
-  { href: "/archives/", label: "Archives", icon: Archive, visible: PermissionUtil.can.purge },
+  { href: "/links/", label: "Short links", icon: Link2, visible: PermissionUtil.can.readLink },
+  {
+    href: "/link-trees/",
+    label: "Link Trees",
+    icon: ListTree,
+    visible: PermissionUtil.can.readLinkTree,
+  },
+  { href: "/pixels/", label: "Pixels", icon: ScanLine, visible: PermissionUtil.can.readPixel },
+  {
+    href: "/analytics/",
+    label: "Analytics",
+    icon: LineChart,
+    visible: PermissionUtil.can.readAnalytics,
+  },
+  { href: "/archives/", label: "Archives", icon: Archive, visible: PermissionUtil.can.archives },
 ]
 
 /**
@@ -148,27 +159,35 @@ function Chrome({ actor, me, children }: { actor?: Actor; me?: Me; children: Rea
   // Both share `listLinks`'s "LIST" tag, so any create/archive/purge
   // anywhere in the app refetches these too — the sidebar counts stay live
   // without a bespoke invalidation of their own.
-  const activeLinks = useCountLinksQuery(actor ? {} : skipToken)
-  const linkTrees = useCountLinksQuery(actor ? { type: "tree" } : skipToken)
+  const activeLinks = useCountLinksQuery(
+    actor && PermissionUtil.can.readLink(actor) ? {} : skipToken,
+  )
+  const linkTrees = useCountLinksQuery(
+    actor && PermissionUtil.can.readLinkTree(actor) ? { type: "tree" } : skipToken,
+  )
+  const pixels = useCountLinksQuery(
+    actor && PermissionUtil.can.readPixel(actor) ? { type: "pixel" } : skipToken,
+  )
   const archivedLinks = useCountLinksQuery(
-    actor && PermissionUtil.can.purge(actor) ? { status: "archived", type: "all" } : skipToken,
+    actor && PermissionUtil.can.archives(actor) ? { status: "archived", type: "all" } : skipToken,
   )
   const counts: Partial<Record<string, number>> = {
     "/links/": activeLinks.data?.total,
     "/link-trees/": linkTrees.data?.total,
+    "/pixels/": pixels.data?.total,
     "/archives/": archivedLinks.data?.total,
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-muted">
-      <aside className="flex w-60 shrink-0 flex-col gap-2 p-4">
-        <Link href="/links/" className="flex items-center px-[9px] pb-3 pt-2">
+    <div className="flex h-dvh flex-col overflow-hidden bg-muted md:flex-row">
+      <aside className="flex shrink-0 flex-col gap-2 p-3 md:w-60 md:p-4">
+        <Link href="/links/" className="hidden items-center px-[9px] pb-3 pt-2 md:flex">
           <Wordmark />
         </Link>
 
         <ServerSwitcher />
 
-        <nav className="mt-2.5 flex flex-col gap-0.5">
+        <nav className="flex gap-1 overflow-x-auto md:mt-2.5 md:flex-col md:gap-0.5">
           {NAV.map((item) =>
             !actor || item.visible(actor) ? (
               <NavLink
@@ -181,14 +200,14 @@ function Chrome({ actor, me, children }: { actor?: Actor; me?: Me; children: Rea
           )}
         </nav>
 
-        <div className="flex-grow" />
+        <div className="hidden flex-grow md:block" />
 
         {!actor || SETTINGS.visible(actor) ? (
           <NavLink item={SETTINGS} active={active === SETTINGS.href} />
         ) : null}
 
         {me ? (
-          <div className="mt-1 flex flex-col gap-2 border-t pt-2">
+          <div className="mt-1 hidden flex-col gap-2 border-t pt-2 md:flex">
             <div className="flex items-center gap-2 px-2.5 py-1">
               <span
                 className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted-foreground/15 text-xs font-medium"
@@ -208,7 +227,7 @@ function Chrome({ actor, me, children }: { actor?: Actor; me?: Me; children: Rea
         ) : null}
       </aside>
 
-      <main className="flex h-screen flex-1 flex-col p-4 pl-0">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col px-3 pb-3 md:h-screen md:p-4 md:pl-0">
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-card shadow-panel">
           <div className="mx-auto flex min-h-0 w-full max-w-[1080px] flex-1 flex-col">
             {children}
@@ -235,7 +254,7 @@ function NavLink({
     <Link
       href={item.href}
       className={cn(
-        "flex h-[34px] items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] font-medium transition-colors",
+        "flex h-11 shrink-0 cursor-pointer items-center gap-2.5 md:h-[34px] rounded-lg px-2.5 text-[13.5px] font-medium transition-colors",
         active
           ? "bg-sidebar-border font-semibold"
           : "text-muted-foreground hover:bg-sidebar-border hover:text-foreground",

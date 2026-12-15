@@ -1,0 +1,55 @@
+---
+title: "Tracking pixels"
+sidebarTitle: "Pixels"
+description: "Embed an invisible image in HTML emails and external pages, then inspect its image requests as Visits."
+---
+
+A Pixel is a Link that serves a transparent 1×1 GIF. Embed its image tag in an
+HTML email or an external page. When the image loads, linq records a Visit.
+
+## Create and embed a pixel
+
+1. Open **Pixels** and click **Create pixel**.
+2. Enter a name, choose a Domain, and optionally set a Slug, tags or expiry.
+3. Click **Create pixel**, then copy the **HTML image tag**.
+4. Paste the tag into your email or page HTML.
+
+```html
+<img src="https://links.example.com/newsletter-december" width="1" height="1" alt="">
+```
+
+The address uses your selected Domain, rather than the Client UI's host. The
+Domain and Slug stay fixed after creation. Copying code in the UI never loads
+the image or adds a Visit.
+
+## Inspect Visits
+
+Use the analytics action beside a Pixel to inspect its Visits. Human and bot
+counts remain separate. Referrer and user-agent information depend on what the
+image requester sends. Query parameters, including UTM fields, follow ordinary
+Visit recording. linq does not add cookies, read client IPs or identify unique
+viewers for pixels.
+
+<Note>
+  These are image request counts. Email services can preload or cache an image;
+  readers can block images; automated systems can fetch them. A Visit does not
+  prove that a person read an email. Pixel Visits contribute to domain/server
+  totals alongside redirect and Link Tree Visits, within your key's read access.
+</Note>
+
+## Claims and lifecycle
+
+Pixel claims are independent of `Link` and `LinkTree` claims. You need `create
+Pixel` to create one, `read Pixel` to inspect it, and `update Pixel` to edit its
+details. Analytics also needs `read Analytics`; raw Visits need `read Visit`.
+Archiving, restoring and permanent deletion each require their respective
+Pixel claim.
+
+Archive a Pixel to stop it serving the image while keeping its address and
+Visits. Restore it in **Archives**. Permanent deletion releases its Slug and
+destroys its Visits. Expired or archived pixels follow the Domain's existing
+fallback rules, so their URLs can return a redirect or 404 instead of an image.
+
+During upgrade, each existing key receives the same Pixel and Link Tree
+capabilities it already had for Links. An admin can narrow another key's claims
+in **Settings → API keys**, or mint a new preset key using the CLI.

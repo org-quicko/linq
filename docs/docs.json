@@ -45,6 +45,7 @@
               "concepts/links-and-slugs",
               "concepts/dynamic-links",
               "concepts/link-trees",
+              "concepts/pixels",
               "concepts/domains",
               "concepts/analytics"
             ]
@@ -80,6 +81,7 @@
             "pages": [
               "api-reference/links",
               "api-reference/link-trees",
+              "api-reference/pixels",
               "api-reference/domains",
               "api-reference/rules",
               "api-reference/qr-codes",

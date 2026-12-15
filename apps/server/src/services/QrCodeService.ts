@@ -1,11 +1,13 @@
 import type {
   LinkRow,
+  LinkType,
   QrCode,
   QrCodeCreateInput,
   QrCodeListQuery,
   QrCodePatch,
   QrCodeRow,
 } from "@linq/shared"
+import { LINK_TYPES } from "@linq/shared"
 import {
   QrCodeCreateInputToQrCodeInsertConverter,
   QrCodeJoinedRowToQrCodeConverter,
@@ -66,11 +68,11 @@ export class QrCodeService {
    * @param q - Filters and page.
    * @returns The page, and the total the filters match.
    */
-  async list(q: QrCodeListQuery) {
+  async list(q: QrCodeListQuery, types: readonly LinkType[] = LINK_TYPES) {
     // `search` filters on link columns, so the count joins `links` too, or it
     // would disagree with the page it describes. The join cannot change the row
     // count either way — `link_id` is NOT NULL behind a foreign key.
-    const filters = FilterUtil.qrCodeFilters(q)
+    const filters = [...FilterUtil.qrCodeFilters(q), FilterUtil.linkTypeScope(types)]
 
     const rows = await this.qrCodeQuery()
       .where((eb) => eb.and(filters))
@@ -103,6 +105,7 @@ export class QrCodeService {
    * @throws {HttpError} 409 if the link is archived.
    */
   async create(link: LinkRow, input: QrCodeCreateInput): Promise<QrCode> {
+    if (link.type === "pixel") throw HttpError.conflict("pixels cannot have QR codes")
     if (link.status === "archived")
       throw HttpError.conflict("cannot attach a QR code to an archived link")
     const row = await this.db

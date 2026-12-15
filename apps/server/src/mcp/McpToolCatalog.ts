@@ -47,7 +47,12 @@ export class McpToolCatalog {
    * @returns True when the key holds the tool's claim, or the tool needs none.
    */
   static permits(tool: McpTool, ability: AppAbility): boolean {
-    return tool.requires === null || ability.can(tool.requires.action, tool.requires.subject)
+    return (
+      tool.requires === null ||
+      (Array.isArray(tool.requires) ? tool.requires : [tool.requires]).some((claim) =>
+        ability.can(claim.action, claim.subject),
+      )
+    )
   }
 
   /**

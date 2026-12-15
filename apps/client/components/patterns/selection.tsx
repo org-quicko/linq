@@ -146,7 +146,7 @@ export function plural(count: number, noun: string) {
   return `${count} ${noun}${count === 1 ? "" : "s"}`
 }
 
-/** The Short links and Link Trees bulk action: archive every selected row. */
+/** The Short links, Link Trees and Pixels bulk action: archive every selected row. */
 export function BulkArchiveBar({ selection, noun }: { selection: Selection; noun: string }) {
   const [archiveLink] = useArchiveLinkMutation()
   const { run, saving } = useRun()

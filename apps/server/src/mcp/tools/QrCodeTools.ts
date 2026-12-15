@@ -70,7 +70,7 @@ export class QrCodeTools {
         "Save a styled QR code for a link. It always encodes the link's current short URL. Colours are #rrggbb.",
       input: qrCodeCreateSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-      requires: { action: "update", subject: "Link" },
+      requires: [{ action: "update", subject: "Link" }, { action: "update", subject: "LinkTree" }],
       request: (args) => ({ method: "POST", path: "/qr-codes", body: args }),
     })
   }
@@ -83,7 +83,7 @@ export class QrCodeTools {
         "Change a QR code's name, colours or pattern; anything omitted is left as it is. It cannot be moved to another link.",
       input: z.strictObject({ id: McpToolSchema.id, ...qrCodePatchSchema.shape }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
-      requires: { action: "update", subject: "Link" },
+      requires: [{ action: "update", subject: "Link" }, { action: "update", subject: "LinkTree" }],
       request: ({ id, ...patch }) => ({
         method: "PATCH",
         path: `/qr-codes/${McpToolSchema.segment(id)}`,
@@ -99,7 +99,7 @@ export class QrCodeTools {
       description: "Delete a saved QR code for good. The link itself is untouched.",
       input: z.strictObject({ id: McpToolSchema.id }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
-      requires: { action: "update", subject: "Link" },
+      requires: [{ action: "update", subject: "Link" }, { action: "update", subject: "LinkTree" }],
       request: (args) => ({
         method: "DELETE",
         path: `/qr-codes/${McpToolSchema.segment(args.id)}`,

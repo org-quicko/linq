@@ -32,6 +32,7 @@ import {
   llmsRoutes,
   mcpRoutes,
   mountAdmin,
+  pixelRoutes,
   qrCodeRoutes,
   redirectRoutes,
   visitRoutes,
@@ -44,6 +45,7 @@ import {
   LinkTreeService,
   LlmsService,
   McpService,
+  PixelService,
   QrCodeService,
   RedirectService,
   VisitService,
@@ -90,6 +92,7 @@ export function createApp({
 
   const apiKeyService = new ApiKeyService(db)
   const linkService = new LinkService(db, safeCache, safeMetadata, config)
+  const pixelService = new PixelService(db, safeCache, linkService)
   const linkTreeService = new LinkTreeService(db, safeCache, linkService)
   const domainService = new DomainService(db, safeCache, safeCaddy, config)
   const qrCodeService = new QrCodeService(db)
@@ -159,13 +162,14 @@ export function createApp({
 
   const v1 = new Hono()
   v1.use("*", authenticate(apiKeyService), rateLimit)
-  v1.route("/analytics", analyticsRoutes(analyticsService))
+  v1.route("/analytics", analyticsRoutes(analyticsService, linkService))
   v1.route("/me", me)
   v1.route("/domains", domainRoutes(domainService))
   v1.route("/links", links)
+  v1.route("/pixels", pixelRoutes(pixelService))
   v1.route("/link-trees", linkTreeRoutes(linkTreeService))
   v1.route("/qr-codes", qrCodeRoutes(qrCodeService, linkService))
-  v1.route("/visits", visitRoutes(visitService))
+  v1.route("/visits", visitRoutes(visitService, linkService))
   v1.route("/tags", tags)
   v1.route("/keys", keys)
   app.route("/api/v1", v1)

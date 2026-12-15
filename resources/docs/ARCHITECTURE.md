@@ -325,3 +325,19 @@ Server state is Redux Toolkit Query (`lib/store/`) — one `apiSlice` per
 resource, `configureStore` wiring it in. Client-only state (the saved
 servers, theme) stays in `localStorage`, read through `lib/servers.ts`,
 independent of the RTK Query cache.
+
+## Tracking Pixels and resource claims
+
+Pixels are Links with `type=pixel`, served by the existing domain/slug resolver
+as transparent GIFs. `POST /api/v1/pixels` creates them through PixelController
+and PixelService; metadata and lifecycle use shared Link endpoints. GET records
+an ordinary Visit with no Destination; HEAD records none. No external analytics
+service, cookies or visitor identity is introduced. See ADR 0025.
+
+CASL subjects are independent: redirect Links use `Link`, Link Trees use
+`LinkTree`, and Pixels use `Pixel`. Shared ID routes derive the subject from
+the stored type. Lists, counts, tags and aggregate queries restrict types in SQL
+before pagination/counting; analytics and Visit routes also check their own read
+claims. Bulk purge only destroys resource types the key can purge. Tree URL
+Items require create Link in addition to the tree action. Existing keys migrate
+Link actions to both LinkTree and Pixel.

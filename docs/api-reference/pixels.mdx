@@ -1,0 +1,53 @@
+---
+title: "Pixels API"
+description: "Create a tracking Pixel and manage its metadata and lifecycle through type-aware Link routes."
+---
+
+## POST /api/v1/pixels
+
+Requires `create Pixel`. Returns a Link object with `type: "pixel"`,
+`destination: null`, its stable `short_url`, metadata and Visit counts.
+
+```json
+{
+  "domain_id": "018f1e2a-0001-7000-8000-000000000001",
+  "name": "December newsletter",
+  "slug": "newsletter-december",
+  "description": "Newsletter image requests",
+  "tags": ["newsletter"],
+  "expires_at": null
+}
+```
+
+`name` and `domain_id` are required. Omit `slug` to generate one. Description,
+tags and expiry are optional. Redirect-only fields are rejected. The Domain
+must be active; the Slug must be available across all Link types on that Domain.
+
+## Read and manage
+
+| Operation | Route | Claim |
+| --- | --- | --- |
+| List | `GET /api/v1/links?type=pixel` | `read Pixel` |
+| Count | `GET /api/v1/links/count?type=pixel` | `read Pixel` |
+| Read | `GET /api/v1/links/{id}` | `read Pixel` |
+| Edit metadata | `PATCH /api/v1/links/{id}` | `update Pixel` |
+| Archive | `DELETE /api/v1/links/{id}` | `archive Pixel` |
+| Restore | `PATCH /api/v1/links/{id}` with `status: "active"` | `restore Pixel` |
+| Purge an archived Pixel | `DELETE /api/v1/links/{id}/purge` | `purge Pixel` |
+
+Generic Link routes authorize the stored resource type. A `Link` claim cannot
+manage a Pixel. A patch that changes metadata and status requires both claims.
+Domain, Slug and type are immutable. Pixels have no Destination, Rules, query
+forwarding, metadata refresh or public llms.txt listing.
+
+## Public image URL
+
+`GET https://<domain>/<slug>` requires no API key. For an active Pixel, it returns
+`200` with `Content-Type: image/gif` and a transparent 1×1 GIF. The response sets
+`Cache-Control: no-cache, no-store, must-revalidate`, `Pragma: no-cache` and
+`Expires: 0`. Each accepted GET records one Visit asynchronously. HEAD returns
+the headers without a body or a Visit. Repeated GETs are not deduplicated.
+
+An unknown host returns 404 without recording. Unknown, archived or expired
+Slugs on active Domains use the existing orphan/fallback behavior. See
+[Pixels](/concepts/pixels) for measurement limitations.

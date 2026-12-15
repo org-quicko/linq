@@ -9,7 +9,7 @@ import { LinkTreeEditor } from "@/components/link-tree-editor"
 /** Edit the Link Tree named by `?id=`. With no id there is nothing to edit, so back to the list. */
 export default function EditLinkTreePage() {
   return (
-    <AppShell requires={PermissionUtil.can.editLink}>
+    <AppShell requires={PermissionUtil.can.editLinkTree}>
       {() => (
         <Suspense>
           <EditLinkTree />

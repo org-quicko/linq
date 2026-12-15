@@ -1,6 +1,6 @@
 import { Hono } from "hono"
 import { AnalyticsController } from "../controllers/index.ts"
-import type { AnalyticsService } from "../services/index.ts"
+import type { AnalyticsService, LinkService } from "../services/index.ts"
 
 /**
  * Builds the analytics routes, mounted on `/analytics`. Called once, by `createApp`.
@@ -12,8 +12,8 @@ import type { AnalyticsService } from "../services/index.ts"
  * @param analyticsService - The app's one `AnalyticsService`.
  * @returns The `/analytics` sub-app.
  */
-export function analyticsRoutes(analyticsService: AnalyticsService) {
-  const analyticsController = new AnalyticsController(analyticsService)
+export function analyticsRoutes(analyticsService: AnalyticsService, linkService: LinkService) {
+  const analyticsController = new AnalyticsController(analyticsService, linkService)
 
   return new Hono()
     .get("/summary", analyticsController.summary)

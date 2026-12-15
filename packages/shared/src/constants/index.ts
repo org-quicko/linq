@@ -1,6 +1,7 @@
 /** Barrel export for every constant: fixed vocabularies, limits and lookup tables. */
 export * from "./AnalyticsConstant.ts"
 export * from "./ErrorConstant.ts"
+export * from "./LinkConstant.ts"
 export * from "./LinkMetadataConstant.ts"
 export * from "./LinkTreeConstant.ts"
 export * from "./McpConstant.ts"

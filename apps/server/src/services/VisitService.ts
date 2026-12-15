@@ -1,4 +1,4 @@
-import type { VisitInput, VisitListQuery } from "@linq/shared"
+import { LINK_TYPES, type LinkType, type VisitInput, type VisitListQuery } from "@linq/shared"
 import {
   VisitListQueryToVisitFilterQueryConverter,
   VisitRowToVisitConverter,
@@ -46,10 +46,11 @@ export class VisitService {
    * @param q - The validated `GET /visits` query: filters and page.
    * @returns One page of visits and the total matching the filters.
    */
-  async list(q: VisitListQuery) {
+  async list(q: VisitListQuery, types: readonly LinkType[] = LINK_TYPES) {
     const filters = FilterUtil.visitFilters(
       this.visitListQueryToVisitFilterQueryConverter.convertFrom(q),
     )
+    filters.push(FilterUtil.visitTypeScope(types))
     // Page through narrow index entries before fetching full visit rows. A
     // deep offset must not sort or fetch millions of user-agent/query objects.
     const page = this.db

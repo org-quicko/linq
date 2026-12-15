@@ -123,7 +123,7 @@ describe("POST /api/v1/link-trees", () => {
       ["items.0.link_id", "must be a link on the tree's domain"],
       ["items.1.link_id", "link is archived"],
       ["items.2.link_id", "link not found"],
-      ["items.3.link_id", "a link tree cannot list another link tree"],
+      ["items.3.link_id", "a link tree can only list redirect links"],
     ])
   })
 

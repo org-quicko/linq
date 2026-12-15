@@ -1,6 +1,6 @@
 import { Hono } from "hono"
 import { VisitController } from "../controllers/index.ts"
-import type { VisitService } from "../services/index.ts"
+import type { LinkService, VisitService } from "../services/index.ts"
 
 /**
  * Builds the visit routes, mounted on `/visits`. Called once, by `createApp`.
@@ -10,7 +10,7 @@ import type { VisitService } from "../services/index.ts"
  * @param visitService - The app's one `VisitService`.
  * @returns The `/visits` sub-app.
  */
-export function visitRoutes(visitService: VisitService) {
-  const visitController = new VisitController(visitService)
+export function visitRoutes(visitService: VisitService, linkService: LinkService) {
+  const visitController = new VisitController(visitService, linkService)
   return new Hono().get("/", visitController.list)
 }

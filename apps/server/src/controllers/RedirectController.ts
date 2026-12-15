@@ -11,6 +11,12 @@ import { Log, Logger } from "../libs/index.ts"
 import type { RedirectService, VisitService } from "../services/index.ts"
 import { HtmlUtil, RuleMatchUtil, SlugUtil, UrlUtil, UserAgentUtil } from "../utils/index.ts"
 
+/** A transparent 1×1 GIF, decoded once. */
+const PIXEL_GIF = Uint8Array.from(
+  atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"),
+  (char) => char.charCodeAt(0),
+)
+
 /**
  * The redirect hot path: `GET|HEAD /:slug` and `GET|HEAD /`. Resolves the host
  * and slug through `RedirectService` (both cached), picks the destination, and
@@ -119,6 +125,16 @@ export class RedirectController {
       return UserAgentUtil.isPreviewCrawler(userAgent)
         ? RedirectController.ogPreview(c, host, slug, null)
         : RedirectController.sendRedirect(c, destination)
+    }
+
+    if (link.type === "pixel") {
+      if (tracked) this.visitService.record({ ...visit, link_id: link.link_id, destination: null })
+      c.header("cache-control", "no-cache, no-store, must-revalidate")
+      c.header("pragma", "no-cache")
+      c.header("expires", "0")
+      c.header("content-type", "image/gif")
+      c.header("content-length", String(PIXEL_GIF.byteLength))
+      return c.req.method === "HEAD" ? c.body(null) : c.body(PIXEL_GIF)
     }
 
     // 3b. A Link Tree answers with its page, crawlers included: the page carries

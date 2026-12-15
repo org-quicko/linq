@@ -559,9 +559,11 @@ describe("tools/list", () => {
       ].sort(),
     )
     expect(await only([{ action: "archive", subject: "Link" }])).toEqual(
-      ["archive_link", "restore_link", "whoami"].sort(),
+      ["archive_link", "whoami"].sort(),
     )
-    expect(await only([{ action: "restore", subject: "Link" }])).toEqual(["whoami"])
+    expect(await only([{ action: "restore", subject: "Link" }])).toEqual(
+      ["restore_link", "whoami"].sort(),
+    )
     expect(await only([{ action: "read", subject: "Rule" }])).toEqual(["whoami"])
     expect(await only([{ action: "create", subject: "QrCode" }])).toEqual(["whoami"])
     expect(await only([{ action: "update", subject: "Link" }])).toEqual(
@@ -570,13 +572,22 @@ describe("tools/list", () => {
         "delete_qr_code",
         "set_link_rules",
         "update_link",
-        "update_link_tree",
         "update_qr_code",
         "whoami",
       ].sort(),
     )
+    expect(await only([{ action: "update", subject: "LinkTree" }])).toEqual(["create_qr_code", "delete_qr_code", "update_link", "update_link_tree", "update_qr_code", "whoami"].sort())
+    expect(await only([{ action: "create", subject: "LinkTree" }])).toEqual(
+      ["create_link_tree", "whoami"].sort(),
+    )
+    expect(await only([{ action: "read", subject: "Pixel" }])).toEqual(
+      ["get_link", "list_links", "list_tags", "whoami"].sort(),
+    )
+    expect(await only([{ action: "update", subject: "Pixel" }])).toEqual(
+      ["update_link", "whoami"].sort(),
+    )
     expect(await only([{ action: "create", subject: "Link" }])).toEqual(
-      ["create_link", "create_link_tree", "whoami"].sort(),
+      ["create_link", "whoami"].sort(),
     )
   })
 
@@ -584,7 +595,9 @@ describe("tools/list", () => {
     const link = await h.createLink(editor.key, domain)
     const body = await call(h, editor.key, "archive_link", { id: link.id })
     expect(body.result.isError).toBe(true)
-    expect(body.result.content[0].text).toContain('lacks the "archive Link" claim')
+    expect(body.result.content[0].text).toContain(
+      'lacks the "archive Link or archive LinkTree or archive Pixel" claim',
+    )
     const reread = await (await h.request(`/api/v1/links/${link.id}`, { key: editor.key })).json()
     expect(reread.status).toBe("active")
   })

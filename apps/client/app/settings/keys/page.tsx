@@ -5,14 +5,15 @@ import {
   type ApiKey,
   type ApiKeyCreated,
   type ApiKeySummary,
-  type KeyPreset,
+  type Claim,
+  claimsForPreset,
   PermissionUtil,
-  PRESETS,
 } from "@linq/shared"
 import { KeyRound, Plus, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { AppShell } from "@/components/app-shell"
-import { ConfirmButton, CopyButton, Field, Picker, When } from "@/components/common"
+import { ClaimEditor } from "@/components/claim-editor"
+import { ConfirmButton, CopyButton, Field, When } from "@/components/common"
 import {
   Collection,
   PageHeader,
@@ -39,8 +40,6 @@ import {
   useRevokeKeyMutation,
   useUpdateKeyMutation,
 } from "../../../lib/store/keys"
-
-const PRESET_OPTIONS = PRESETS.map((preset) => ({ value: preset, label: preset }))
 
 /**
  * Keys are the principals, so this page is the whole of access control: minting
@@ -86,6 +85,8 @@ function Keys({ actor }: { actor: Actor }) {
 }
 
 function KeyRow({ apiKey, actor }: { apiKey: ApiKey | ApiKeySummary; actor: Actor }) {
+  const [claimsOpen, setClaimsOpen] = useState(false)
+  const [draftClaims, setDraftClaims] = useState<Claim[]>(apiKey.claims)
   const [updateKey] = useUpdateKeyMutation()
   const [revokeKey] = useRevokeKeyMutation()
   const { run, saving } = useRun()
@@ -93,12 +94,6 @@ function KeyRow({ apiKey, actor }: { apiKey: ApiKey | ApiKeySummary; actor: Acto
   const isMine = apiKey.id === actor.keyId
   const canManage = PermissionUtil.can.manageKeys(actor)
   const hasDetails = (key: ApiKey | ApiKeySummary): key is ApiKey => "prefix" in key
-
-  const save = (body: Record<string, unknown>) =>
-    run(() => updateKey({ id: apiKey.id, body }).unwrap(), {
-      success: "Key updated.",
-      fallback: "Could not update that key.",
-    })
 
   return (
     <RowCard
@@ -115,13 +110,43 @@ function KeyRow({ apiKey, actor }: { apiKey: ApiKey | ApiKeySummary; actor: Acto
               Shown as a plain tag next to the name instead (below), same as any
               other key's role once it's not editable. */}
             {isMine ? null : (
-              <Picker
-                className="h-8 w-28"
-                value={apiKey.preset ?? "viewer"}
-                disabled={saving}
-                onChange={(preset) => save({ preset: preset as KeyPreset })}
-                options={PRESET_OPTIONS}
-              />
+              <Dialog open={claimsOpen} onOpenChange={setClaimsOpen}>
+                <DialogTrigger asChild>
+                  <Button variant="outline" onClick={() => setDraftClaims(apiKey.claims)}>
+                    Edit claims
+                  </Button>
+                </DialogTrigger>
+                <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
+                  <DialogHeader>
+                    <DialogTitle>Claims for {apiKey.name}</DialogTitle>
+                    <DialogDescription>
+                      Grant each resource only the actions this key needs.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <ClaimEditor claims={draftClaims} onChange={setDraftClaims} disabled={saving} />
+                  <DialogFooter>
+                    <Button
+                      variant="outline"
+                      disabled={saving}
+                      onClick={() => setClaimsOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      disabled={saving}
+                      onClick={() =>
+                        run(
+                          () =>
+                            updateKey({ id: apiKey.id, body: { claims: draftClaims } }).unwrap(),
+                          { success: "Key claims updated.", onSuccess: () => setClaimsOpen(false) },
+                        )
+                      }
+                    >
+                      {saving ? "Saving?" : "Save claims"}
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
             )}
             {/* Revoking the key in your own hand would lock you out with only the
               CLI left as a way back, so it is not offered rather than refused. */}
@@ -174,19 +199,19 @@ function MintKeyDialog() {
   const [mintKey] = useMintKeyMutation()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState("")
-  const [preset, setPreset] = useState<KeyPreset>("viewer")
+  const [claims, setClaims] = useState<Claim[]>([...claimsForPreset.viewer])
   const [minted, setMinted] = useState<ApiKeyCreated | null>(null)
   const { run, saving } = useRun()
 
   const close = () => {
     setOpen(false)
     setName("")
-    setPreset("viewer")
+    setClaims([...claimsForPreset.viewer])
     setMinted(null)
   }
 
   const mint = () =>
-    run(() => mintKey({ name: name.trim(), preset }).unwrap(), {
+    run(() => mintKey({ name: name.trim(), claims }).unwrap(), {
       fallback: "Could not mint that key.",
       onSuccess: setMinted,
     })
@@ -199,7 +224,7 @@ function MintKeyDialog() {
           Create API key
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
         {minted ? (
           <>
             <DialogHeader>
@@ -227,13 +252,7 @@ function MintKeyDialog() {
               <Field label="Name" hint="Who or what this key is for.">
                 <Input value={name} onChange={(event) => setName(event.target.value)} />
               </Field>
-              <Field label="Claim preset" hint="The initial claim set for this key.">
-                <Picker
-                  value={preset}
-                  onChange={(value) => setPreset(value as KeyPreset)}
-                  options={PRESET_OPTIONS}
-                />
-              </Field>
+              <ClaimEditor claims={claims} onChange={setClaims} disabled={saving} />
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={close}>

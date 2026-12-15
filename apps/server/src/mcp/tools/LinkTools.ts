@@ -30,7 +30,7 @@ export class LinkTools {
       name: "list_links",
       title: "List links",
       description:
-        "Page through short links, newest first by default. Each link carries its short_url, destination, tags, status and visit counts. Filter by search text (name, slug or destination), tags, domains, status, expiry and type (redirect links by default; tree for link trees); keep limit small and use offset to continue.",
+        "Page through short links, newest first by default. Each link carries its short_url, destination, tags, status and visit counts. Filter by search text (name, slug or destination), tags, domains, status, expiry and type (redirect links by default; tree for link trees, pixel for pixels); keep limit small and use offset to continue.",
       input: z.strictObject({
         search: z
           .string()
@@ -49,15 +49,15 @@ export class LinkTools {
         sort: query.sort.unwrap().optional().describe("Default created_at."),
         order: query.order.unwrap().optional().describe("Default desc."),
         expiry: query.expiry.unwrap().optional().describe("Default any."),
-        type: query.type
-          .unwrap()
-          .optional()
-          .describe("redirect (default), tree for link trees, or all."),
+        type: query.type.unwrap().optional().describe("redirect (default), tree, pixel, or all."),
         limit: McpToolSchema.limit,
         offset: McpToolSchema.offset,
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
-      requires: { action: "read", subject: "Link" },
+      requires: ["Link", "LinkTree", "Pixel"].map((subject) => ({
+        action: "read",
+        subject: subject as "Link" | "LinkTree" | "Pixel",
+      })),
       request: (args) => ({
         method: "GET",
         path: "/links",
@@ -85,7 +85,10 @@ export class LinkTools {
         "One link by id, with its rules, tags and visit counts. For a link tree's page and items use get_link_tree.",
       input: z.strictObject({ id: McpToolSchema.id }),
       annotations: { readOnlyHint: true, openWorldHint: false },
-      requires: { action: "read", subject: "Link" },
+      requires: ["Link", "LinkTree", "Pixel"].map((subject) => ({
+        action: "read",
+        subject: subject as "Link" | "LinkTree" | "Pixel",
+      })),
       request: (args) => ({ method: "GET", path: `/links/${McpToolSchema.segment(args.id)}` }),
     })
   }
@@ -114,7 +117,10 @@ export class LinkTools {
         ...linkPatchSchema.omit({ status: true }).shape,
       }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
-      requires: { action: "update", subject: "Link" },
+      requires: ["Link", "LinkTree", "Pixel"].map((subject) => ({
+        action: "update",
+        subject: subject as "Link" | "LinkTree" | "Pixel",
+      })),
       request: ({ id, ...patch }) => ({
         method: "PATCH",
         path: `/links/${McpToolSchema.segment(id)}`,
@@ -131,7 +137,10 @@ export class LinkTools {
         "Archive a link or a link tree: its short URL stops working, but the link, its slug and its visits are kept. Reversible with restore_link. A link that an active link tree lists can't be archived; the refusal names the trees, so take it off them first.",
       input: z.strictObject({ id: McpToolSchema.id }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
-      requires: { action: "archive", subject: "Link" },
+      requires: ["Link", "LinkTree", "Pixel"].map((subject) => ({
+        action: "archive",
+        subject: subject as "Link" | "LinkTree" | "Pixel",
+      })),
       request: (args) => ({ method: "DELETE", path: `/links/${McpToolSchema.segment(args.id)}` }),
     })
   }
@@ -144,7 +153,10 @@ export class LinkTools {
       input: z.strictObject({ id: McpToolSchema.id }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       // What PATCH /links/:id checks for any status change.
-      requires: { action: "archive", subject: "Link" },
+      requires: ["Link", "LinkTree", "Pixel"].map((subject) => ({
+        action: "restore",
+        subject: subject as "Link" | "LinkTree" | "Pixel",
+      })),
       request: (args) => ({
         method: "PATCH",
         path: `/links/${McpToolSchema.segment(args.id)}`,
@@ -193,7 +205,10 @@ export class LinkTools {
       description: "Tags in use on active links, with how many links carry each, most used first.",
       input: z.strictObject({ limit: McpToolSchema.topLimit }),
       annotations: { readOnlyHint: true, openWorldHint: false },
-      requires: { action: "read", subject: "Link" },
+      requires: ["Link", "LinkTree", "Pixel"].map((subject) => ({
+        action: "read",
+        subject: subject as "Link" | "LinkTree" | "Pixel",
+      })),
       request: (args) => ({ method: "GET", path: "/tags", query: { limit: args.limit ?? 50 } }),
     })
   }

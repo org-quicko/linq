@@ -1,11 +1,11 @@
---
+﻿--
 -- PostgreSQL database dump
 --
 
 \restrict linq
 
--- Dumped from database version 18.6
--- Dumped by pg_dump version 18.6
+-- Dumped from database version 17.12 (Debian 17.12-1.pgdg13+1)
+-- Dumped by pg_dump version 17.12 (Debian 17.12-1.pgdg13+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -37,7 +37,8 @@ CREATE TYPE public.bot_classification_reason AS ENUM (
 
 CREATE TYPE public.link_type AS ENUM (
     'redirect',
-    'tree'
+    'tree',
+    'pixel'
 );
 
 
@@ -220,7 +221,15 @@ CREATE TABLE public.link_tree_items (
     tree_id uuid NOT NULL,
     "position" integer NOT NULL,
     label text NOT NULL,
-    link_id uuid NOT NULL
+    link_id uuid,
+    collapsible boolean DEFAULT false NOT NULL,
+    layout text DEFAULT 'list'::text NOT NULL,
+    depth smallint DEFAULT 0 NOT NULL,
+    CONSTRAINT link_tree_items_collapsible_heading_check CHECK (((link_id IS NULL) OR (NOT collapsible))),
+    CONSTRAINT link_tree_items_depth_check CHECK ((depth >= 0)),
+    CONSTRAINT link_tree_items_depth_level_check CHECK (((depth <= 1) AND ((link_id IS NOT NULL) OR (depth = 0)))),
+    CONSTRAINT link_tree_items_layout_check CHECK ((layout = ANY (ARRAY['list'::text, 'grid'::text, 'carousel'::text]))),
+    CONSTRAINT link_tree_items_layout_heading_check CHECK (((link_id IS NULL) OR (layout = 'list'::text)))
 );
 
 
@@ -260,6 +269,7 @@ CREATE TABLE public.links (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     type public.link_type DEFAULT 'redirect'::public.link_type NOT NULL,
+    thumbnail_url text,
     CONSTRAINT links_destination_by_type CHECK (((type = 'redirect'::public.link_type) = (destination IS NOT NULL)))
 );
 
@@ -341,7 +351,7 @@ CREATE TABLE public.visits (
     link_id uuid,
     domain_id uuid NOT NULL,
     slug_requested text NOT NULL,
-    visited_at timestamp with time zone DEFAULT now() CONSTRAINT visits_occurred_at_not_null NOT NULL,
+    visited_at timestamp with time zone DEFAULT now() NOT NULL,
     is_bot boolean NOT NULL,
     platform public.platform NOT NULL,
     os text,

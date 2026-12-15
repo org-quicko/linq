@@ -11,7 +11,17 @@ export const ACTIONS = [
   "delete",
 ] as const
 
-export const SUBJECTS = ["Link", "Rule", "QrCode", "Domain", "Key", "Analytics", "Visit"] as const
+export const SUBJECTS = [
+  "Link",
+  "LinkTree",
+  "Pixel",
+  "Rule",
+  "QrCode",
+  "Domain",
+  "Key",
+  "Analytics",
+  "Visit",
+] as const
 
 export const PRESETS = ["viewer", "editor", "admin"] as const
 
@@ -20,6 +30,10 @@ const editor: Claim[] = [
   ...readAll,
   { action: "create", subject: "Link" },
   { action: "update", subject: "Link" },
+  { action: "create", subject: "LinkTree" },
+  { action: "update", subject: "LinkTree" },
+  { action: "create", subject: "Pixel" },
+  { action: "update", subject: "Pixel" },
   { action: "create", subject: "Rule" },
   { action: "update", subject: "Rule" },
   { action: "create", subject: "QrCode" },
@@ -36,6 +50,12 @@ export const claimsForPreset: Record<KeyPreset, readonly Claim[]> = {
     { action: "archive", subject: "Link" },
     { action: "restore", subject: "Link" },
     { action: "purge", subject: "Link" },
+    { action: "archive", subject: "LinkTree" },
+    { action: "restore", subject: "LinkTree" },
+    { action: "purge", subject: "LinkTree" },
+    { action: "archive", subject: "Pixel" },
+    { action: "restore", subject: "Pixel" },
+    { action: "purge", subject: "Pixel" },
     { action: "create", subject: "Domain" },
     { action: "update", subject: "Domain" },
     { action: "archive", subject: "Domain" },

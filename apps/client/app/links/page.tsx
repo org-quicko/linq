@@ -85,7 +85,11 @@ type DialogState = { mode: "create" | "edit"; link?: Link } | null
 
 /** The main list: every active link, filtered the same way the API filters them. */
 export default function LinksPage() {
-  return <AppShell>{(actor) => <LinksList actor={actor} />}</AppShell>
+  return (
+    <AppShell requires={PermissionUtil.can.readLink}>
+      {(actor) => <LinksList actor={actor} />}
+    </AppShell>
+  )
 }
 
 function LinksList({ actor }: { actor: Actor }) {

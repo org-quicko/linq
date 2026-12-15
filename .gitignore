@@ -9,3 +9,5 @@ out-standalone/
 .next/
 *.tsbuildinfo
 claude/design/*
+# Local browser review captures
+.impeccable/review/
